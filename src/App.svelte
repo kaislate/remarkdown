@@ -42,6 +42,8 @@
   import AppContextMenu from './components/AppContextMenu.svelte';
   import { doc } from './stores/doc';
   import TocButton from './components/TocButton.svelte';
+  import GoToBox from './components/GoToBox.svelte';
+  import { goToOpen } from './stores/go-to';
   import NotesPanel from './components/NotesPanel.svelte';
   import WelcomeDismiss from './components/WelcomeDismiss.svelte';
   import ReattachBanner from './components/ReattachBanner.svelte';
@@ -187,6 +189,15 @@
     )) return;
     e.preventDefault();
     toggleEditMode();
+  }
+
+  // Ctrl+G: Go to… a line or a heading (GoToBox.svelte), while reading.
+  // Not in edit mode: the editor's page isn't the one lines are counted on.
+  function onGoToKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'g') return;
+    if (get(editMode) || get(activeModal) || !get(doc)) return;
+    e.preventDefault();
+    goToOpen.set(true);
   }
 
   // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo annotation changes —
@@ -371,6 +382,7 @@
     window.addEventListener('keydown', onReattachEsc);
     window.addEventListener('keydown', onTutorialKey);
     window.addEventListener('keydown', onEditModeKey);
+    window.addEventListener('keydown', onGoToKey);
 
     // Recents before any open records one; reading progress before a
     // document loads, so it opens where the user left off.
@@ -487,6 +499,7 @@
       window.removeEventListener('keydown', onReattachEsc);
       window.removeEventListener('keydown', onTutorialKey);
       window.removeEventListener('keydown', onEditModeKey);
+      window.removeEventListener('keydown', onGoToKey);
     }
   });
 </script>
@@ -514,6 +527,7 @@
 {/if}
 <EditModeToggle />
 <TocButton />
+<GoToBox />
 <InkLayer />
 <AppContextMenu />
 <NotesPanel />

@@ -65,6 +65,27 @@ export function findFragment(root: Element, text: string): HTMLElement[] {
   return lines ? elementsForLines(root, lines.start, lines.end) : [];
 }
 
+// The headings whose text contains `text` (any case), in page order, for
+// Go to…: what someone types is a few letters of a heading, not its slug.
+export function matchingHeadings(root: Element, text: string, limit = 6): HTMLElement[] {
+  const want = text.trim().toLowerCase();
+  if (!want) return [];
+  const out: HTMLElement[] = [];
+  for (const h of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+    if ((h.textContent ?? '').toLowerCase().includes(want)) out.push(h);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+// Glide to these blocks and mark them.
+export function goToBlocks(els: HTMLElement[]): boolean {
+  if (els.length === 0) return false;
+  jumpToSection(els[0]);
+  washBlocks(els);
+  return true;
+}
+
 // A link to '#something' on this page. An element with that id (a
 // footnote, and back) is gone to as before; a heading or lines are
 // marked on arrival like any other place.
@@ -96,11 +117,7 @@ export function washBlocks(els: HTMLElement[]): void {
 
 // Glide to the place and mark it. False when the page has nothing there.
 export function goToPlace(root: Element, place: Place): boolean {
-  const els = findPlace(root, place);
-  if (els.length === 0) return false;
-  jumpToSection(els[0]);
-  washBlocks(els);
-  return true;
+  return goToBlocks(findPlace(root, place));
 }
 
 // Bumped whenever a tab is given a place to go to; the Viewer applies it
