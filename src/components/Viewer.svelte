@@ -31,8 +31,7 @@
   import { linkAction } from '../lib/link-action';
   import { openPaths } from '../lib/open-files';
   import { openExternal } from '../lib/tauri-api';
-  import { jumpToSection } from '../lib/section-jump';
-  import { applyPendingPlace, placeRequests } from '../lib/place';
+  import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
 
   // No cross-fade under reduced motion, nor on the E-ink reader theme
   // (no animation at all there).
@@ -235,12 +234,16 @@
       const href = a.getAttribute('href');
       const action = linkAction(href, get(doc)?.dir);
       if (action.kind === 'scroll') {
-        // Looked for in the article: getElementById would find the first
-        // element on the whole page with that id, which may be the app's.
-        const target = [...root.querySelectorAll<HTMLElement>('[id]')].find((el) => el.id === action.id);
-        if (target) jumpToSection(target);
+        // Looked for in the article only (lib/place.ts): getElementById
+        // would find the first element on the whole page with that id,
+        // which may be the app's. A footnote by its id, a heading by name.
+        goToFragment(root, action.id);
       } else if (action.kind === 'open') {
-        void openPaths([action.path]);
+        // Its #section, if any, is where the opened page lands.
+        const places = action.fragment
+          ? new Map([[action.path, { kind: 'fragment' as const, text: action.fragment }]])
+          : undefined;
+        void openPaths([action.path], { places });
       } else if (action.kind === 'external') {
         openExternal(action.url).catch((err) => {
           addToast({ kind: 'error', message: `Could not open the link: ${String(err)}` });

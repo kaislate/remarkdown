@@ -37,9 +37,25 @@ describe('links to other documents', () => {
     expect(linkAction('../../../../x.md', 'C:\\a')).toEqual({ kind: 'open', path: 'C:\\x.md' });
   });
 
-  it('decodes the path and drops the fragment and query', () => {
-    expect(linkAction('My%20Notes/caf%C3%A9.md#fn1', '/home/me')).toEqual({ kind: 'open', path: '/home/me/My Notes/café.md' });
+  it('decodes the path, drops the query and keeps the section to land on', () => {
+    expect(linkAction('My%20Notes/caf%C3%A9.md#fn1', '/home/me')).toEqual({ kind: 'open', path: '/home/me/My Notes/café.md', fragment: 'fn1' });
     expect(linkAction('a.MD?x=1', '/home/me')).toEqual({ kind: 'open', path: '/home/me/a.MD' });
+    expect(linkAction('a.md?x=1#Setup%20guide', '/home/me')).toEqual({ kind: 'open', path: '/home/me/a.md', fragment: 'Setup guide' });
+  });
+
+  it('a section that is empty, too long or unreadable is dropped, and the document still opens', () => {
+    const open = { kind: 'open', path: '/home/me/a.md' };
+    expect(linkAction('a.md#', '/home/me')).toEqual(open);
+    expect(linkAction(`a.md#${'x'.repeat(201)}`, '/home/me')).toEqual(open);
+    expect(linkAction('a.md#%E0%A4%A', '/home/me')).toEqual(open);
+    expect(linkAction('a.md#a%0Ab', '/home/me')).toEqual(open);
+    expect(linkAction(`a.md#${'x'.repeat(200)}`, '/home/me')).toEqual({ ...open, fragment: 'x'.repeat(200) });
+  });
+
+  it('a section never changes which file opens', () => {
+    expect(linkAction('a.md#/../../etc/passwd', '/home/me')).toEqual({ kind: 'open', path: '/home/me/a.md', fragment: '/../../etc/passwd' });
+    expect(linkAction('a.txt#x.md', '/home/me')).toEqual(NONE);
+    expect(linkAction('%5C%5Cevil%5Cshare%5Ca.md#x', 'C:\docs')).toEqual(NONE);
   });
 
   it('stays on the share for a document on a network share', () => {

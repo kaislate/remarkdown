@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { get } from 'svelte/store';
 import { render } from '../../src/lib/MarkdownRenderer';
-import { parseLines, findPlace, washBlocks, goToPlace, applyPendingPlace, WASH_MS } from '../../src/lib/place';
+import { parseLines, findPlace, findFragment, washBlocks, goToPlace, applyPendingPlace, WASH_MS } from '../../src/lib/place';
 import { createSession } from '../../src/stores/sessions';
 import { toasts, clearToasts } from '../../src/stores/toasts';
 
@@ -92,5 +92,51 @@ describe('applyPendingPlace', () => {
     expect(s.pendingPlace).toBeNull();
     expect(root.querySelector('.rmd-arrived')).toBeNull();
     expect(get(toasts).map((t) => t.message).join(' ')).toMatch(/line 8/);
+  });
+});
+
+describe('findFragment: the part after # in a link', () => {
+  const DOC2 = ['# Setup guide', '', 'Intro[^1]', '', '## Notes', '', 'a', '', '## Notes', '', 'b', '', '## Café & más!', '', '[^1]: foot'].join('\n');
+
+  it('finds a heading by its slug, as GitHub writes them', async () => {
+    const root = await article(DOC2);
+    expect(findFragment(root, 'setup-guide').map((e) => e.textContent)).toEqual(['Setup guide']);
+    expect(findFragment(root, 'Setup-Guide').map((e) => e.textContent)).toEqual(['Setup guide']);
+    expect(findFragment(root, 'Setup guide').map((e) => e.textContent)).toEqual(['Setup guide']);
+    expect(findFragment(root, 'café--más').map((e) => e.textContent)).toEqual(['Café & más!']);
+  });
+
+  it('a repeated heading is name-1, name-2, …', async () => {
+    const root = await article(DOC2);
+    const [first] = findFragment(root, 'notes');
+    const [second] = findFragment(root, 'notes-1');
+    expect(first.nextElementSibling?.textContent).toBe('a');
+    expect(second.nextElementSibling?.textContent).toBe('b');
+  });
+
+  it('finds an id on the page, and a line written L42', async () => {
+    const root = await article(DOC2);
+    expect(findFragment(root, 'fn1')[0]?.id).toBe('fn1');
+    expect(findFragment(root, 'L7').map((e) => e.textContent)).toEqual(['a']);
+  });
+
+  it('never finds anything outside the page', async () => {
+    const root = await article(DOC2);
+    const app = document.createElement('div');
+    app.id = 'app-thing';
+    document.body.append(app);
+    expect(findFragment(root, 'app-thing')).toEqual([]);
+  });
+
+  it('nothing for an unknown or oversized fragment', async () => {
+    const root = await article(DOC2);
+    expect(findFragment(root, 'nope')).toEqual([]);
+    expect(findFragment(root, 'setup-guide' + ' '.repeat(300))).toEqual([]);
+  });
+
+  it('a link to a heading in this document lands on it', async () => {
+    const root = await article(DOC2);
+    expect(goToPlace(root, { kind: 'fragment', text: 'notes-1' })).toBe(true);
+    expect(root.querySelector('.rmd-arrived')?.nextElementSibling?.textContent).toBe('b');
   });
 });

@@ -13,7 +13,7 @@
   import { highlightSelection } from '../lib/highlight-selection';
   import { addNoteForSelection } from '../lib/note-actions';
   import { showInFolder, copyPath } from '../lib/file-actions';
-  import { jumpToSection } from '../lib/section-jump';
+  import { goToFragment } from '../lib/place';
   import { addToast } from '../stores/toasts';
   import { undoAnnot, redoAnnot, canUndoAnnot, canRedoAnnot } from '../stores/annots';
   import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -95,9 +95,14 @@
     addNote: () => { restore(); addNoteForSelection(); },
     copyLink: (href) => { void copyText(href).then(() => addToast({ kind: 'info', message: 'Link address copied.' })); },
     goToSection: (href) => {
-      const id = decodeURIComponent(href.slice(1));
-      const el = get(currentViewerRoot)?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
-      if (el) jumpToSection(el);
+      const root = get(currentViewerRoot);
+      let id: string;
+      try {
+        id = decodeURIComponent(href.slice(1));
+      } catch {
+        return;
+      }
+      if (root) goToFragment(root, id);
     },
     toggleEdit: () => toggleEditMode(),
     enterReader: () => toggleReaderMode(),

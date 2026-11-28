@@ -11,6 +11,7 @@ import { addToast } from '../stores/toasts';
 import { formatShortcut } from './shortcuts';
 import { elementsForLines } from './source-lines';
 import { jumpToSection } from './section-jump';
+import { MAX_FRAGMENT } from './link-action';
 
 export type Place = { kind: 'lines'; start: number; end: number } | { kind: 'fragment'; text: string };
 
@@ -30,7 +31,49 @@ export function parseLines(text: string): { start: number; end: number } | null 
 // The blocks a place stands for on `root` (the article), first one first.
 export function findPlace(root: Element, place: Place): HTMLElement[] {
   if (place.kind === 'lines') return elementsForLines(root, place.start, place.end);
-  return [];
+  return findFragment(root, place.text);
+}
+
+// A heading's name in a link, the way GitHub writes it: lower case,
+// punctuation dropped, each space a hyphen ("Café & más!" → "café--más").
+export function headingSlug(text: string): string {
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+}
+
+// What the part after '#' in a link points at on `root`, the page: an
+// element of the page with that id (footnotes), else a heading by its slug
+// (a repeated heading is name-1, name-2, … as on GitHub), else source lines
+// written L42 or L42-L50. The text comes from a document, so it is only
+// ever compared with what's on the page, never put into a selector, and
+// nothing outside `root` is looked at.
+export function findFragment(root: Element, text: string): HTMLElement[] {
+  if (!text || text.length > MAX_FRAGMENT) return [];
+  for (const el of root.querySelectorAll<HTMLElement>('[id]')) {
+    if (el.id === text) return [el];
+  }
+  const want = headingSlug(text);
+  if (want) {
+    const seen = new Map<string, number>();
+    for (const h of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+      const base = headingSlug(h.textContent ?? '');
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      if ((n === 0 ? base : `${base}-${n}`) === want) return [h];
+    }
+  }
+  const lines = /^L/i.test(text) ? parseLines(text) : null;
+  return lines ? elementsForLines(root, lines.start, lines.end) : [];
+}
+
+// A link to '#something' on this page. An element with that id (a
+// footnote, and back) is gone to as before; a heading or lines are
+// marked on arrival like any other place.
+export function goToFragment(root: Element, text: string): boolean {
+  const els = findFragment(root, text);
+  if (els.length === 0) return false;
+  jumpToSection(els[0]);
+  if (els[0].id !== text) washBlocks(els);
+  return true;
 }
 
 export const WASH_MS = 1600;
