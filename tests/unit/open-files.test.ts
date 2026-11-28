@@ -95,7 +95,7 @@ describe('openPaths', () => {
   });
 
   it('drainPendingOpens opens whatever the launch queue holds', async () => {
-    vi.mocked(takePendingOpens).mockResolvedValueOnce(['/launched.md']);
+    vi.mocked(takePendingOpens).mockResolvedValueOnce([{ path: '/launched.md' }]);
     expect(await drainPendingOpens()).toBe(1);
     expect(activePath()).toBe('/launched.md');
   });

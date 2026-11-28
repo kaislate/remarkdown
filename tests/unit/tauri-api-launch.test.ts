@@ -25,9 +25,26 @@ describe('launch / session IPC wrappers', () => {
   beforeEach(() => vi.mocked(invoke).mockReset());
 
   it('takePendingOpens invokes take_pending_opens', async () => {
-    vi.mocked(invoke).mockResolvedValue(['/a.md']);
-    expect(await takePendingOpens()).toEqual(['/a.md']);
+    vi.mocked(invoke).mockResolvedValue([{ path: '/a.md' }, { path: '/b.md', line: 4, endLine: 9 }]);
+    expect(await takePendingOpens()).toEqual([{ path: '/a.md' }, { path: '/b.md', line: 4, endLine: 9 }]);
     expect(invoke).toHaveBeenCalledWith('take_pending_opens');
+  });
+
+  it('takePendingOpens keeps only whole positive line numbers', async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      { path: '/a.md', line: 0 },
+      { path: '/b.md', line: 2.5, endLine: 3 },
+      { path: '/c.md', line: 5, endLine: 'x' },
+      { path: 7 },
+      null,
+    ]);
+    expect(await takePendingOpens()).toEqual([{ path: '/a.md' }, { path: '/b.md' }, { path: '/c.md', line: 5, endLine: 5 }]);
+  });
+
+  it('openDocumentWindow passes the lines to land on', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    await openDocumentWindow('/a.md', { start: 3, end: 8 });
+    expect(invoke).toHaveBeenCalledWith('open_document_window', { path: '/a.md', line: 3, endLine: 8 });
   });
 
   it('openDocumentWindow passes the path', async () => {

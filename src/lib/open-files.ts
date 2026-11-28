@@ -134,7 +134,8 @@ async function record(path: string): Promise<void> {
 // Open whatever the OS handed us (launch argv, or a second launch while
 // we're running). Safe to call concurrently: the Rust queue drains once.
 export async function drainPendingOpens(): Promise<number> {
-  const paths = await takePendingOpens();
+  const opens = await takePendingOpens();
+  const paths = opens.map((o) => o.path);
   noteLaunchedPaths(paths);
   return openPaths(paths);
 }
