@@ -19,6 +19,7 @@ import { recordRecent } from '../stores/recent';
 import { addToast } from '../stores/toasts';
 import { openDocumentWindow, openFileDialog, takePendingOpens } from './tauri-api';
 import { noteLaunchedPaths } from './startup-trace';
+import { requestPlace, type Place } from './place';
 
 // Opens run one at a time. They can overlap in practice — the startup
 // drain and an 'open-requested' event (Explorer multi-select launches a
@@ -40,6 +41,9 @@ export interface OpenOptions {
   // Overrides the "When opening a file" setting for this open — e.g. the
   // recents context menu's "Open in new window", or middle-click → new tab.
   mode?: OpenMode;
+  // Where to land in some of the files, by the path as given in `paths`
+  // (a launch's `notes.md:42`, a link's `other.md#setup`).
+  places?: ReadonlyMap<string, Place>;
 }
 
 export function openPaths(paths: string[], opts: OpenOptions = {}): Promise<number> {
@@ -53,9 +57,11 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
   let lastAdded: DocSession | null = null;
 
   for (const path of paths) {
+    const place = opts.places?.get(path);
     if (mode === 'tabs') {
       const existing = findSessionByPath(path);
       if (existing) {
+        if (place) requestPlace(existing, place);
         toActivate = existing;
         opened += 1;
         continue;
@@ -68,17 +74,23 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
     if (mode === 'replace' || activeEmpty) {
       const current = get(active.doc);
       if (current && !samePath(current.path, path) && !(await leaveEditingFor(active, path))) continue;
+      // Before the load, so the load doesn't restore the reading position.
+      if (place) active.pendingPlace = place;
       if (await loadIntoSession(active, path)) {
+        if (place) requestPlace(active, place);
         opened += 1;
         toActivate = null; // it's already the visible tab
         await record(path);
+      } else if (place) {
+        active.pendingPlace = null; // it still shows what it did
       }
       continue;
     }
 
     if (mode === 'windows') {
       try {
-        await openDocumentWindow(path);
+        if (place?.kind === 'lines') await openDocumentWindow(path, { start: place.start, end: place.end });
+        else await openDocumentWindow(path);
         opened += 1;
         await record(path);
       } catch (err) {
@@ -90,7 +102,9 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
     // Tabs: load in the background first so the user never sees an empty
     // tab flash, then insert it (after the previous one from this batch).
     const session = createSession();
+    if (place) session.pendingPlace = place;
     if (await loadIntoSession(session, path)) {
+      if (place) requestPlace(session, place);
       addSession(session, lastAdded ?? active);
       lastAdded = session;
       toActivate = session;
@@ -137,7 +151,11 @@ export async function drainPendingOpens(): Promise<number> {
   const opens = await takePendingOpens();
   const paths = opens.map((o) => o.path);
   noteLaunchedPaths(paths);
-  return openPaths(paths);
+  const places = new Map<string, Place>();
+  for (const o of opens) {
+    if (o.line) places.set(o.path, { kind: 'lines', start: o.line, end: o.endLine ?? o.line });
+  }
+  return openPaths(paths, { places });
 }
 
 export async function openViaDialog(): Promise<void> {

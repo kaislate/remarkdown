@@ -9,6 +9,7 @@
   import './styles/reader-mode.css';
   import './styles/ink-transition.css';
   import './styles/edit-mode.css';
+  import './styles/place.css';
   import './styles/tabs-layout.css';
   import Viewer from './components/Viewer.svelte';
   import LeftMarginTitle from './components/LeftMarginTitle.svelte';
@@ -401,7 +402,11 @@
     const restoring = !presetPath && s.openMode === 'tabs' && s.reopenTabsOnLaunch;
     startupMark('app-init-ready');
     if (presetPath) {
-      await openPaths([presetPath]);
+      // …and the lines to land on, if it was opened at some (launch.rs).
+      const at = (window as unknown as { __RMD_OPEN_AT__?: { line?: unknown; endLine?: unknown } }).__RMD_OPEN_AT__;
+      const line = typeof at?.line === 'number' && Number.isInteger(at.line) && at.line > 0 ? at.line : null;
+      const end = typeof at?.endLine === 'number' && Number.isInteger(at.endLine) && at.endLine >= (line ?? 0) ? at.endLine : line;
+      await openPaths([presetPath], line ? { places: new Map([[presetPath, { kind: 'lines', start: line, end: end ?? line }]]) } : {});
     } else {
       if (restoring) {
         startupMark('session-restore-start');

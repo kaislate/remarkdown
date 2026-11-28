@@ -32,6 +32,7 @@
   import { openPaths } from '../lib/open-files';
   import { openExternal } from '../lib/tauri-api';
   import { jumpToSection } from '../lib/section-jump';
+  import { applyPendingPlace, placeRequests } from '../lib/place';
 
   // No cross-fade under reduced motion, nor on the E-ink reader theme
   // (no animation at all there).
@@ -252,6 +253,29 @@
       root.removeEventListener('click', onLink);
       root.removeEventListener('auxclick', onLink);
     };
+  });
+
+  // A tab opened at a place (`notes.md:42`, a link's #section) goes there
+  // once its page is on screen: after the html is in and laid out, and
+  // after anything that restores a reading position (doc.ts waits two
+  // frames; this waits three), so the place wins.
+  $effect(() => {
+    void $placeRequests;
+    const currentDoc = $doc;
+    const session = $activeSession;
+    const root = articleEl;
+    if (!currentDoc || !root || !session.pendingPlace) return;
+    let frame = 0;
+    let left = 3;
+    const step = () => {
+      if (--left > 0) {
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      if (get(activeSession) === session && root.isConnected) applyPendingPlace(session, root);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
   });
 
   // Carries a reader for the edited markdown, not the text: the document is

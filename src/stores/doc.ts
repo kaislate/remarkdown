@@ -192,7 +192,8 @@ export async function loadIntoSession(
     session.editMode.set(true);
   }
 
-  if (isActive && isNewDocOpen) restoreProgressScroll(path);
+  // A tab opened at a place (lib/place.ts) goes there instead.
+  if (isActive && isNewDocOpen && !session.pendingPlace) restoreProgressScroll(path);
 
   // Replace this session's watcher (if any) with one for the new path,
   // unless it's paused (edit mode autosave).
