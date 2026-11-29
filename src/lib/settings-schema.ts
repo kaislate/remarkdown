@@ -103,6 +103,10 @@ export const SettingsSchema = z.object({
   // re.marks as cards in the right margin (MarginaliaColumn.svelte).
   marginaliaEnabled: z.boolean(),
 
+  // Name the file's lines beside the block under the pointer
+  // (SourceLineHint.svelte), for matching what another tool points at.
+  showSourceLines: z.boolean(),
+
   // First-run "How do you want to use remarkdown?" has been answered.
   onboardingCompleted: z.boolean(),
 });
@@ -154,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
   remarkContextStopAtParagraph: true,
   remarkContextStopAtListItem: true,
   marginaliaEnabled: false,
+  showSourceLines: false,
   onboardingCompleted: false,
 };
 

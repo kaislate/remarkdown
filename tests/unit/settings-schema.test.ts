@@ -163,3 +163,10 @@ describe('settings-schema: smooth scrolling default per OS', () => {
     expect(defaultSettings('windows')).toEqual(DEFAULT_SETTINGS);
   });
 });
+
+describe('settings-schema: source lines on hover', () => {
+  it('is off unless asked for', () => {
+    expect(DEFAULT_SETTINGS.showSourceLines).toBe(false);
+    expect(parseSettings(JSON.stringify({ showSourceLines: true })).showSourceLines).toBe(true);
+  });
+});

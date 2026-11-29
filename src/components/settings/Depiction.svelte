@@ -249,6 +249,11 @@
     <rect x="12" y="16" width="56" height="3" rx="1.5" class="ln" /><rect x="12" y="24" width="50" height="3" rx="1.5" class="ln" /><rect x="12" y="32" width="54" height="3" rx="1.5" class="ln" /><rect x="12" y="40" width="46" height="3" rx="1.5" class="ln" />
     <rect x="76" y="14" width="26" height="14" rx="3" class="card slide1" /><rect x="76" y="34" width="26" height="14" rx="3" class="card slide2" />
 
+  {:else if name === 'source-lines'}
+    <rect x="40" y="16" width="56" height="3" rx="1.5" class="ln" /><rect x="40" y="24" width="50" height="3" rx="1.5" class="ln" />
+    <rect x="40" y="36" width="54" height="3" rx="1.5" class="ln ctx" /><rect x="40" y="44" width="44" height="3" rx="1.5" class="ln ctx" />
+    <text x="34" y="44" text-anchor="end" class="srcline">L5–6</text>
+
   {:else if name === 'shapes'}
     <path d="M56 18 C 72 16, 78 30, 74 40 C 70 52, 44 54, 38 42 C 33 31, 42 19, 58 20" class="stroke wobbly" />
     <ellipse cx="56" cy="35" rx="19" ry="17" class="stroke clean" />
@@ -304,6 +309,8 @@
   .logo { font: 700 16px var(--font-sans); fill: var(--fg-0); }
   .acc { fill: var(--accent); }
   .wm { font: 700 13px var(--font-sans); fill: var(--fg-1); letter-spacing: 1px; }
+  .srcline { font: 500 8px var(--font-mono); fill: var(--fg-2); }
+  .playing .srcline { animation: fadein 2.4s ease-in-out infinite; }
   .big { font: 600 16px var(--font-serif); fill: var(--fg-0); }
   .zoom { transform-origin: 56px 38px; transition: transform 0.3s ease; }
   .hello { font: 600 13px var(--font-serif); fill: var(--fg-0); }

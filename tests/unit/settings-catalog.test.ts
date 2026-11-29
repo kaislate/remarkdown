@@ -50,3 +50,12 @@ describe('settings catalog', () => {
     expect(last.visible!({ ...DEFAULT_SETTINGS, openMode: 'replace' })).toBe(true);
   });
 });
+
+describe('the source-lines option', () => {
+  it('is a switch under Reading', async () => {
+    const { OPTIONS } = await import('../../src/lib/settings-catalog');
+    const o = OPTIONS.find((x) => x.id === 'setting-source-lines');
+    expect(o?.section).toBe('reading');
+    expect(o?.control).toEqual({ type: 'switch', key: 'showSourceLines' });
+  });
+});
