@@ -28,7 +28,9 @@ function outermost(container: Element, start: number, end: number): HTMLElement[
   for (const el of container.querySelectorAll<HTMLElement>('[data-src]')) {
     const lines = parseSrc(el);
     if (!lines || !overlaps(lines, start, end)) continue;
-    if (out.some((o) => o.contains(el))) continue;
+    // Page order: anything inside a block kept already comes straight
+    // after it, so only the last one kept can hold this one.
+    if (out.length > 0 && out[out.length - 1].contains(el)) continue;
     out.push(el);
   }
   return out;
@@ -37,8 +39,10 @@ function outermost(container: Element, start: number, end: number): HTMLElement[
 // The blocks that show lines start..end. A single block that is only partly
 // in the range is narrowed to the parts that are (a list → its items), so
 // line 6 is the bullet on line 6, not the whole list. A line between blocks
-// (a blank one) or past the end lands on the last block that starts before
-// it. Empty only when the page has no stamped blocks.
+// (a blank one) or past the end lands on the block that starts closest
+// before it in the file — not the last one on the page, as footnotes are
+// drawn at the bottom whatever line they were written on. Empty only when
+// the page has no stamped blocks.
 export function elementsForLines(root: Element, start: number, end: number): HTMLElement[] {
   let found = outermost(root, start, end);
   while (found.length === 1) {
@@ -52,12 +56,15 @@ export function elementsForLines(root: Element, start: number, end: number): HTM
   if (found.length > 0) return found;
 
   let before: HTMLElement | null = null;
+  let beforeStart = 0;
   let first: HTMLElement | null = null;
+  let firstStart = Infinity;
   for (const el of root.querySelectorAll<HTMLElement>('[data-src]')) {
     const lines = parseSrc(el);
     if (!lines) continue;
-    first ??= el;
-    if (lines[0] <= start) before = el;
+    if (lines[0] < firstStart) [first, firstStart] = [el, lines[0]];
+    // `>=`: of a block and the first thing inside it, the inner one.
+    if (lines[0] <= start && lines[0] >= beforeStart) [before, beforeStart] = [el, lines[0]];
   }
   const pick = before ?? first;
   return pick ? [pick] : [];

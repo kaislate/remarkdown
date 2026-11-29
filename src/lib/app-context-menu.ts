@@ -33,6 +33,9 @@ export interface ClickContext {
   // Annotation changes that can be undone / redone.
   canUndo?: boolean;
   canRedo?: boolean;
+  // The tab is in edit mode (a click in the margin around the editor still
+  // counts as the page).
+  editMode?: boolean;
   // Where the click (or the selection) is in the file, as tools write it:
   // `C:\docs.md:4-6` (lib/source-lines.ts formatSpot). Absent off the
   // page's text and while editing.
@@ -150,8 +153,9 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   );
   if (ctx.path) {
     const path = ctx.path;
+    // Not while editing: the editor isn't the page the lines are counted on.
+    if (!ctx.editMode) items.push({ label: 'Go to…', hint: formatShortcut('Ctrl+G'), onSelect: a.goTo });
     items.push(
-      { label: 'Go to…', hint: formatShortcut('Ctrl+G'), onSelect: a.goTo },
       sep,
       { label: 'Show in folder', onSelect: () => a.showInFolder(path) },
       { label: 'Copy file path', onSelect: () => a.copyPath(path) },

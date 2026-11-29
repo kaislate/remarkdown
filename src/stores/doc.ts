@@ -103,7 +103,11 @@ export async function loadIntoSession(
   // (lib/editor-loader.ts). Wait for it here, so the document appears with
   // the editor instead of as an empty page while it arrives. If it can't be
   // fetched, the document opens anyway and edit mode tries again.
-  if (isNewDocOpen && get(settings).openInEditMode && !get(session.editMode) && get(editorComponent) === null) {
+  // "Open documents ready to edit" — except one opened at a place (a
+  // launch's notes.md:42, a link's #section), which opens to read there:
+  // the editor's page isn't the one the lines are counted on.
+  const readyToEdit = get(settings).openInEditMode && !session.pendingPlace;
+  if (isNewDocOpen && readyToEdit && !get(session.editMode) && get(editorComponent) === null) {
     await loadEditor().catch(() => {});
   }
 
@@ -182,13 +186,13 @@ export async function loadIntoSession(
 
   // Reader mode and edit mode never go together; "ready to edit" wins.
   const s = get(settings);
-  if (isNewDocOpen && s.openInFocusMode && !s.openInEditMode) {
+  if (isNewDocOpen && s.openInFocusMode && !readyToEdit) {
     session.readerMode.set(true);
   }
   // "Open documents ready to edit": the tab opens in edit mode but keeps
   // watching its file until the first keystroke (Viewer pauses it then), so
   // outside changes to an untouched document still show up.
-  if (isNewDocOpen && s.openInEditMode && !get(session.editMode)) {
+  if (isNewDocOpen && readyToEdit && !get(session.editMode)) {
     session.editMode.set(true);
   }
 

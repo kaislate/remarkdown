@@ -57,6 +57,10 @@ describe('the menu for it', () => {
     ]);
   });
 
+  it('no Go to… while editing (the margin around the editor is still the page)', () => {
+    expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\d\a.md', editMode: true })).not.toContain('Go to…');
+  });
+
   it('a spot on the page can be copied as a link, with or without a selection, in reader mode too', () => {
     const spot = 'C:\\d\\a.md:4-6';
     expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\\d\\a.md', spot })).toEqual([

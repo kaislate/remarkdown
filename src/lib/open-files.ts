@@ -77,7 +77,8 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
       // Before the load, so the load doesn't restore the reading position.
       if (place) active.pendingPlace = place;
       if (await loadIntoSession(active, path)) {
-        if (place) requestPlace(active, place);
+        // Unless the page already went there while the file was loading.
+        if (place && active.pendingPlace) requestPlace(active, active.pendingPlace);
         opened += 1;
         toActivate = null; // it's already the visible tab
         await record(path);
@@ -104,7 +105,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
     const session = createSession();
     if (place) session.pendingPlace = place;
     if (await loadIntoSession(session, path)) {
-      if (place) requestPlace(session, place);
+      if (place && session.pendingPlace) requestPlace(session, session.pendingPlace);
       addSession(session, lastAdded ?? active);
       lastAdded = session;
       toActivate = session;

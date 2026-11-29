@@ -30,6 +30,7 @@ import { recordRecent } from '../../src/stores/recent';
 import { sessions, activeSession } from '../../src/stores/sessions';
 import { updateSettings, resetSettings } from '../../src/stores/settings';
 import { placeRequests } from '../../src/lib/place';
+import { loadIntoSession } from '../../src/stores/doc';
 
 const paths = () => get(sessions).map((s) => get(s.doc)?.path ?? null);
 const activePath = () => get(get(activeSession).doc)?.path ?? null;
@@ -116,6 +117,16 @@ describe('openPaths', () => {
     await openPaths(['/a.md'], { places: new Map([['/a.md', { kind: 'lines', start: 2, end: 2 }]]) });
     expect(activePath()).toBe('/a.md');
     expect(get(activeSession).pendingPlace).toEqual({ kind: 'lines', start: 2, end: 2 });
+  });
+
+  it('a place the page already went to while the file was loading is not gone to again', async () => {
+    vi.mocked(loadIntoSession).mockImplementationOnce(async (session, path) => {
+      session.doc.set({ path, dir: '/', sha256: path, bytes: 1, markdown: '', html: '', plaintext: '', blocks: [], sidecarRaw: null } as never);
+      session.pendingPlace = null; // the Viewer took it before the load returned
+      return true;
+    });
+    await openPaths(['/slow.md'], { places: new Map([['/slow.md', { kind: 'lines', start: 9, end: 9 }]]) });
+    expect(get(activeSession).pendingPlace).toBeNull();
   });
 
   it('a new window is told the lines', async () => {

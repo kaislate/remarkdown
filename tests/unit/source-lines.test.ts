@@ -111,3 +111,18 @@ describe('linesOf / linesOfRange / formatSpot', () => {
     expect(formatSpot('/n/a.md', [4, 9])).toBe('/n/a.md:4-9');
   });
 });
+
+describe('elementsForLines: fallbacks follow the file, not the page', () => {
+  it('a blank line lands on the block above it, not on a footnote drawn at the bottom', async () => {
+    const root = await article(['# Title', '', 'See this[^1].', '', '[^1]: The note.', '', 'Para A', '', '', '', 'Para B'].join('\n'));
+    expect(elementsForLines(root, 9, 9).map((e) => e.textContent)).toEqual(['Para A']);
+  });
+
+  it('a huge range on a long page comes back quickly', async () => {
+    const root = await article(Array.from({ length: 6000 }, (_, i) => `Para ${i}`).join('\n\n'));
+    const t = performance.now();
+    const els = elementsForLines(root, 1, 9_999_999);
+    expect(els).toHaveLength(6000);
+    expect(performance.now() - t).toBeLessThan(150);
+  });
+});

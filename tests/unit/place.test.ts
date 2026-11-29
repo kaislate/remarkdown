@@ -140,3 +140,37 @@ describe('findFragment: the part after # in a link', () => {
     expect(root.querySelector('.rmd-arrived')?.nextElementSibling?.textContent).toBe('b');
   });
 });
+
+describe('washBlocks on many blocks', () => {
+  it('restarts the fade with one layout read, however many blocks', () => {
+    const els = Array.from({ length: 500 }, () => document.createElement('p'));
+    let reads = 0;
+    const proto = HTMLElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'offsetWidth')!;
+    Object.defineProperty(proto, 'offsetWidth', { configurable: true, get() { reads += 1; return 0; } });
+    try {
+      washBlocks(els);
+    } finally {
+      Object.defineProperty(proto, 'offsetWidth', desc);
+    }
+    expect(reads).toBeLessThanOrEqual(1);
+    expect(els.every((e) => e.classList.contains('rmd-arrived'))).toBe(true);
+  });
+});
+
+describe('applyPendingPlace says whether it moved the page', () => {
+  beforeEach(() => clearToasts());
+
+  it('true when it went there; false when it could not (so the tab’s own position comes back)', async () => {
+    const root = await article(DOC);
+    const s = createSession();
+    s.pendingPlace = { kind: 'lines', start: 3, end: 3 };
+    expect(applyPendingPlace(s, root)).toBe(true);
+    s.pendingPlace = { kind: 'fragment', text: 'no-such-heading' };
+    expect(applyPendingPlace(s, root)).toBe(false);
+    s.editMode.set(true);
+    s.pendingPlace = { kind: 'lines', start: 3, end: 3 };
+    expect(applyPendingPlace(s, root)).toBe(false);
+    expect(applyPendingPlace(s, root)).toBe(false); // nothing pending
+  });
+});

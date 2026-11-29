@@ -8,6 +8,7 @@
   import { tick } from 'svelte';
   import { goToOpen } from '../stores/go-to';
   import { currentViewerRoot } from '../stores/annots';
+  import { editMode } from '../stores/edit-mode';
   import { parseLines, matchingHeadings, goToPlace, goToBlocks } from '../lib/place';
 
   let value = $state('');
@@ -19,6 +20,11 @@
   const matches = $derived.by(() => {
     const root = $currentViewerRoot;
     return lines || !root ? [] : matchingHeadings(root, value);
+  });
+
+  // Never over the editor: its page isn't the one lines are counted on.
+  $effect(() => {
+    if ($goToOpen && $editMode) goToOpen.set(false);
   });
 
   $effect(() => {
@@ -66,7 +72,7 @@
   }
 </script>
 
-{#if $goToOpen}
+{#if $goToOpen && !$editMode}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="goto-backdrop" onclick={close}></div>
   <div class="goto glass" role="dialog" aria-label="Go to">

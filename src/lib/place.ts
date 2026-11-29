@@ -102,11 +102,13 @@ const washTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
 // The "you are here" mark (place.css): on, then off again after WASH_MS.
 export function washBlocks(els: HTMLElement[]): void {
+  for (const el of els) el.classList.remove('rmd-arrived');
+  // One layout read restarts every fade (one per block would stall a long
+  // range: a document can link to #L1-L9999999).
+  if (els.length) void els[0].offsetWidth;
   for (const el of els) {
     const prev = washTimers.get(el);
     if (prev) clearTimeout(prev);
-    el.classList.remove('rmd-arrived');
-    void el.offsetWidth; // restart the fade
     el.classList.add('rmd-arrived');
     washTimers.set(el, setTimeout(() => {
       el.classList.remove('rmd-arrived');
@@ -136,19 +138,23 @@ function describe(place: Place): string {
 
 // Called by the Viewer when `session`'s page is on screen. A tab that's
 // being edited stays where it is — the editor isn't the page the lines were
-// counted on — and says how to get there once editing is done.
-export function applyPendingPlace(session: DocSession, root: Element): void {
+// counted on — and says how to get there once editing is done. True when
+// the page moved; false otherwise, and then the tab's own position (which
+// was held back for the place) is the caller's to put back.
+export function applyPendingPlace(session: DocSession, root: Element): boolean {
   const place = session.pendingPlace;
-  if (!place) return;
+  if (!place) return false;
   session.pendingPlace = null;
   if (get(session.editMode)) {
     addToast({
       kind: 'info',
       message: `This document is being edited. When you're done, use Go to… (${formatShortcut('Ctrl+G')}) for ${describe(place)}.`,
     });
-    return;
+    return false;
   }
-  if (!goToPlace(root, place) && place.kind === 'fragment') {
+  if (goToPlace(root, place)) return true;
+  if (place.kind === 'fragment') {
     addToast({ kind: 'info', message: `Couldn't find ${describe(place)} in this document.` });
   }
+  return false;
 }

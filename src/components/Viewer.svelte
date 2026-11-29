@@ -23,7 +23,7 @@
   import type { Debounced } from '../lib/editor/debounce';
   import { settings } from '../stores/settings';
   import { activeSession } from '../stores/sessions';
-  import { onBeforeSwitch } from '../stores/tabs';
+  import { onBeforeSwitch, restoreScroll } from '../stores/tabs';
   import { onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { installSmoothScroll, GLIDE_SCALES } from '../lib/smooth-scroll';
@@ -276,7 +276,9 @@
         frame = requestAnimationFrame(step);
         return;
       }
-      if (get(activeSession) === session && root.isConnected) applyPendingPlace(session, root);
+      if (get(activeSession) !== session || !root.isConnected) return;
+      // Couldn't go there: back to where this tab was instead.
+      if (!applyPendingPlace(session, root)) restoreScroll(session);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);

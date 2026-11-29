@@ -6,6 +6,7 @@ import GoToBox from '../../src/components/GoToBox.svelte';
 import { render } from '../../src/lib/MarkdownRenderer';
 import { currentViewerRoot } from '../../src/stores/annots';
 import { goToOpen } from '../../src/stores/go-to';
+import { editMode } from '../../src/stores/edit-mode';
 
 const DOC = ['# Setup guide', '', 'Intro', '', '## Installing', '', 'Steps', '', '## Troubleshooting', '', 'Help'].join('\n');
 let article: HTMLElement;
@@ -17,6 +18,7 @@ beforeEach(async () => {
   document.body.append(article);
   currentViewerRoot.set(article);
   goToOpen.set(false);
+  editMode.set(false);
 });
 
 async function openBox() {
@@ -57,6 +59,15 @@ describe('Go to…', () => {
     await fireEvent.keyDown(r.input, { key: 'Enter' });
     expect(r.getByText(/no line or heading/i)).toBeTruthy();
     expect(get(goToOpen)).toBe(true);
+  });
+
+  it('never opens over the editor', async () => {
+    editMode.set(true);
+    const r = mount(GoToBox);
+    goToOpen.set(true);
+    await tick();
+    expect(r.queryByRole('textbox')).toBeNull();
+    expect(get(goToOpen)).toBe(false);
   });
 
   it('Escape closes it', async () => {

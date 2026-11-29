@@ -210,3 +210,10 @@ describe('links out of the app', () => {
     expect(linkAction(null, 'C:\\docs')).toEqual(NONE);
   });
 });
+
+// The link guard is security code: it must stay plain text in git, so its
+// changes show up in diffs and blame (a raw NUL makes git call it binary).
+it('link-action.ts has no raw control characters in its source', () => {
+  const src = readFileSync(resolve(__dirname, '../../src/lib/link-action.ts'), 'utf-8');
+  expect(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(src)).toBe(false);
+});

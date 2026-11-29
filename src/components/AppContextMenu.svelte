@@ -159,7 +159,7 @@
 
     const spot = spotFor(kind, e.target as Element | null, savedRange);
     const items = menuFor(
-      { kind, readerMode: get(readerMode), hasSelection, readOnly, href, path: get(doc)?.path, canUndo: canUndoAnnot(), canRedo: canRedoAnnot(), spot },
+      { kind, readerMode: get(readerMode), hasSelection, readOnly, href, path: get(doc)?.path, canUndo: canUndoAnnot(), canRedo: canRedoAnnot(), spot, editMode: get(editMode) },
       actions,
     );
     menu = items ? { x: e.clientX, y: e.clientY, items } : null;
