@@ -103,8 +103,15 @@ export const SettingsSchema = z.object({
   // re.marks as cards in the right margin (MarginaliaColumn.svelte).
   marginaliaEnabled: z.boolean(),
 
+  // Name the file's lines beside the block under the pointer
+  // (SourceLineHint.svelte), for matching what another tool points at.
+  showSourceLines: z.boolean(),
+
   // First-run "How do you want to use remarkdown?" has been answered.
   onboardingCompleted: z.boolean(),
+
+  // The last version whose "What's new" was shown (lib/whats-new.ts).
+  whatsNewSeen: z.string().max(32),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -154,7 +161,9 @@ export const DEFAULT_SETTINGS: Settings = {
   remarkContextStopAtParagraph: true,
   remarkContextStopAtListItem: true,
   marginaliaEnabled: false,
+  showSourceLines: false,
   onboardingCompleted: false,
+  whatsNewSeen: '',
 };
 
 // What a fresh install gets. Same as DEFAULT_SETTINGS (the Windows/Linux base)

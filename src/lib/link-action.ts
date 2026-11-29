@@ -10,9 +10,14 @@
 
 import { joinPath } from './image-paths';
 
+// The longest '#section' of a link that is looked for (lib/place.ts).
+export const MAX_FRAGMENT = 200;
+
 export type LinkAction =
   | { kind: 'scroll'; id: string }
-  | { kind: 'open'; path: string }
+  // `fragment`: the part after '#', for the opened page to land on
+  // (lib/place.ts findFragment). It never changes which file opens.
+  | { kind: 'open'; path: string; fragment?: string }
   | { kind: 'external'; url: string }
   | { kind: 'none' };
 
@@ -58,7 +63,28 @@ function outside(raw: string, scheme: string): LinkAction {
   return { kind: 'external', url: url.href };
 }
 
+// The part after '#' of a link to another document: decoded once, at most
+// MAX_FRAGMENT characters, no control characters. Anything else is dropped
+// and the document opens at its top.
+function fragmentOf(raw: string): string | undefined {
+  const hash = raw.indexOf('#');
+  if (hash < 0) return undefined;
+  const text = decode(raw.slice(hash + 1));
+  if (!text || text.length > MAX_FRAGMENT || /[\x00-\x1f\x7f]/.test(text)) return undefined;
+  return text;
+}
+
+function withFragment(action: LinkAction, raw: string): LinkAction {
+  if (action.kind !== 'open') return action;
+  const fragment = fragmentOf(raw);
+  return fragment ? { ...action, fragment } : action;
+}
+
 function otherDocument(raw: string, docDir: string | null | undefined): LinkAction {
+  return withFragment(otherDocumentPath(raw, docDir), raw);
+}
+
+function otherDocumentPath(raw: string, docDir: string | null | undefined): LinkAction {
   const dir = docDir ? plainPath(docDir) : null;
   if (!dir) return NONE;
   // A macOS or Linux folder starts from a single '/'; anything else (a

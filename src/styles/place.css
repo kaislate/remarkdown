@@ -1,0 +1,36 @@
+/* "You are here": what a place (lib/place.ts) lands on — a launch's
+   notes.md:42, Go to…, a link's #section — washes in the first highlight
+   colour and fades back to the page over WASH_MS (1.6 s). Under reduced
+   motion, and on the e-ink theme, it's a still outline instead; the class
+   comes off at the same time either way. */
+
+.md-rendered .rmd-arrived {
+  border-radius: 4px;
+  animation: rmd-arrived 1.6s ease-out both;
+}
+
+@keyframes rmd-arrived {
+  0%,
+  25% {
+    background-color: color-mix(in srgb, #fff200 38%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, #fff200 38%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-rendered .rmd-arrived {
+    animation: none;
+    outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    outline-offset: 4px;
+  }
+}
+
+body.reader-mode[data-reader-theme='eink'] .md-rendered .rmd-arrived {
+  animation: none;
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}

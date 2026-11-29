@@ -19,7 +19,7 @@ describe('settings catalog', () => {
   });
 
   it('every user-facing setting has a card (except internal ones)', () => {
-    const internal = new Set(['schemaVersion', 'minimapPopoutInFocusMode', 'onboardingCompleted']);
+    const internal = new Set(['schemaVersion', 'minimapPopoutInFocusMode', 'onboardingCompleted', 'whatsNewSeen']);
     const covered = new Set(OPTIONS.flatMap((o) => (o.control.type === 'custom' ? [] : [o.control.key])));
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
       if (internal.has(key)) continue;
@@ -48,5 +48,14 @@ describe('settings catalog', () => {
     expect(reopen.visible!({ ...DEFAULT_SETTINGS, openMode: 'tabs' })).toBe(true);
     expect(last.visible!({ ...DEFAULT_SETTINGS, openMode: 'tabs' })).toBe(false);
     expect(last.visible!({ ...DEFAULT_SETTINGS, openMode: 'replace' })).toBe(true);
+  });
+});
+
+describe('the source-lines option', () => {
+  it('is a switch under Reading', async () => {
+    const { OPTIONS } = await import('../../src/lib/settings-catalog');
+    const o = OPTIONS.find((x) => x.id === 'setting-source-lines');
+    expect(o?.section).toBe('reading');
+    expect(o?.control).toEqual({ type: 'switch', key: 'showSourceLines' });
   });
 });

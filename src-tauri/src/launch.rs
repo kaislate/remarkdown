@@ -6,59 +6,147 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::commands::CommandError;
 
-/// Paths handed to us by the OS (double-click, "Open with", command line)
-/// that the frontend hasn't picked up yet. Filled from argv at startup and
+/// Files handed to us by the OS (double-click, "Open with", command line)
+/// that the frontend hasn't picked up yet, each with the lines to show if
+/// it was named with one (`notes.md:42`). Filled from argv at startup and
 /// from the single-instance callback when a second launch forwards its
 /// argv; drained by the `take_pending_opens` command. Queuing (rather than
 /// emitting the paths directly) means a double-click that lands while the
 /// webview is still booting is never lost.
 #[derive(Default)]
-pub struct PendingOpens(Mutex<Vec<String>>);
+pub struct PendingOpens(Mutex<Vec<PendingOpen>>);
 
 impl PendingOpens {
-    pub fn push(&self, paths: Vec<String>) {
-        self.0.lock().unwrap().extend(paths);
+    pub fn push(&self, opens: Vec<PendingOpen>) {
+        self.0.lock().unwrap().extend(opens);
     }
-    pub fn take(&self) -> Vec<String> {
+    pub fn take(&self) -> Vec<PendingOpen> {
         std::mem::take(&mut *self.0.lock().unwrap())
     }
 }
 
-/// argv → existing file paths. Skips argv[0] (the exe) and `-flags`,
-/// resolves relative paths against `cwd` (the launching process's working
-/// dir), drops anything that isn't an existing file, and de-dupes while
-/// preserving first-seen order.
-pub fn extract_open_paths(argv: &[String], cwd: &Path) -> Vec<String> {
+/// A file to open, and the source lines to land on (1-based, inclusive).
+/// Only these numbers ever travel with a path: never the text that came
+/// after it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingOpen {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+}
+
+impl PendingOpen {
+    pub fn plain(path: impl Into<String>) -> Self {
+        PendingOpen { path: path.into(), line: None, end_line: None }
+    }
+}
+
+/// `notes.md:42` -> (`notes.md`, lines 42-42). Tools name a place in a file
+/// as `:42`, `:42-50`, `:42:7` (line and column; the column is ignored),
+/// `#L42` or `#L42-L50`. A suffix counts only straight after a document
+/// extension and only when the rest is exactly one of those, so a drive
+/// (`C:\...`) or anything else stays part of the path, as written.
+///
+/// This runs BEFORE anything looks at the disk: on Windows `notes.md:42`
+/// names the NTFS stream "42" inside notes.md, so checking the whole
+/// argument first would read a stream instead of the file. What isn't a
+/// place is left alone, and a stream name stays refused later on
+/// (doc_paths.rs).
+pub fn split_place(arg: &str) -> (&str, Option<(u32, u32)>) {
+    for (i, c) in arg.char_indices() {
+        if c != ':' && c != '#' {
+            continue;
+        }
+        let (path, rest) = (&arg[..i], &arg[i + 1..]);
+        if !has_document_extension(path) {
+            continue;
+        }
+        let place = if c == ':' { colon_place(rest) } else { hash_place(rest) };
+        if let Some((a, b)) = place {
+            return (path, Some((a.min(b), a.max(b))));
+        }
+    }
+    (arg, None)
+}
+
+fn has_document_extension(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    crate::doc_paths::DOCUMENT_EXTS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// A line number: one to seven digits, not zero.
+fn line_number(s: &str) -> Option<u32> {
+    if s.is_empty() || s.len() > 7 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok().filter(|n| *n > 0)
+}
+
+// `42`, `42-50`, `42:7`.
+fn colon_place(rest: &str) -> Option<(u32, u32)> {
+    if let Some((a, b)) = rest.split_once('-') {
+        return Some((line_number(a)?, line_number(b)?));
+    }
+    if let Some((a, col)) = rest.split_once(':') {
+        line_number(col)?;
+        let a = line_number(a)?;
+        return Some((a, a));
+    }
+    let a = line_number(rest)?;
+    Some((a, a))
+}
+
+// `L42`, `L42-L50`, `L42-50`.
+fn hash_place(rest: &str) -> Option<(u32, u32)> {
+    let rest = rest.strip_prefix('L')?;
+    if let Some((a, b)) = rest.split_once('-') {
+        return Some((line_number(a)?, line_number(b.strip_prefix('L').unwrap_or(b))?));
+    }
+    let a = line_number(rest)?;
+    Some((a, a))
+}
+
+/// argv -> existing files to open. Skips argv[0] (the exe) and `-flags`,
+/// takes a line suffix off each (split_place), resolves relative paths
+/// against `cwd` (the launching process's working dir), drops anything
+/// that isn't an existing file, and de-dupes while preserving first-seen
+/// order (the first mention's place wins).
+pub fn extract_open_paths(argv: &[String], cwd: &Path) -> Vec<PendingOpen> {
     existing_files(argv.iter().skip(1).filter(|arg| !arg.starts_with('-')).map(|arg| {
-        let p = Path::new(arg);
-        if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) }
+        let (path, place) = split_place(arg);
+        let p = Path::new(path);
+        (if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) }, place)
     }))
 }
 
-/// Finder's file:// URLs (a Mac "Open With" or a drop on the Dock icon) →
+/// Finder's file:// URLs (a Mac "Open With" or a drop on the Dock icon) ->
 /// existing file paths, by the same rules as argv. Anything that isn't a
 /// local file URL is dropped. Pure, so it's tested on every OS even though
 /// only a Mac ever calls it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn paths_from_file_urls(urls: &[tauri::Url]) -> Vec<String> {
+pub fn paths_from_file_urls(urls: &[tauri::Url]) -> Vec<PendingOpen> {
     existing_files(
         urls.iter()
             .filter(|u| u.scheme() == "file")
-            .filter_map(|u| u.to_file_path().ok()),
+            .filter_map(|u| u.to_file_path().ok())
+            .map(|p| (p, None)),
     )
 }
 
-/// Absolute candidates → normalized paths of the ones that are existing
-/// files, de-duped in first-seen order.
-fn existing_files(candidates: impl Iterator<Item = PathBuf>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for abs in candidates.map(|p| normalize(&p)) {
+/// Absolute candidates -> the ones that are existing files, by normalized
+/// path, de-duped in first-seen order.
+fn existing_files(candidates: impl Iterator<Item = (PathBuf, Option<(u32, u32)>)>) -> Vec<PendingOpen> {
+    let mut out: Vec<PendingOpen> = Vec::new();
+    for (abs, place) in candidates.map(|(p, place)| (normalize(&p), place)) {
         if !abs.is_file() {
             continue;
         }
-        let s = abs.to_string_lossy().into_owned();
-        if !out.contains(&s) {
-            out.push(s);
+        let path = abs.to_string_lossy().into_owned();
+        if !out.iter().any(|o| o.path == path) {
+            out.push(PendingOpen { path, line: place.map(|p| p.0), end_line: place.map(|p| p.1) });
         }
     }
     out
@@ -92,8 +180,8 @@ pub fn next_window_label() -> String {
 /// instance callback when the user double-clicks a file (or re-launches
 /// the app) while it's already running. Emits even when `paths` is empty
 /// so a plain re-launch just focuses the existing window.
-pub fn enqueue_and_notify(app: &AppHandle, paths: Vec<String>) {
-    app.state::<PendingOpens>().push(paths);
+pub fn enqueue_and_notify(app: &AppHandle, opens: Vec<PendingOpen>) {
+    app.state::<PendingOpens>().push(opens);
     let windows = app.webview_windows();
     let target = windows
         .values()
@@ -109,7 +197,7 @@ pub fn enqueue_and_notify(app: &AppHandle, paths: Vec<String>) {
 }
 
 #[tauri::command]
-pub fn take_pending_opens(app: AppHandle) -> Vec<String> {
+pub fn take_pending_opens(app: AppHandle) -> Vec<PendingOpen> {
     app.state::<PendingOpens>().take()
 }
 
@@ -122,12 +210,22 @@ const MAC_TRAFFIC_LIGHTS: (f64, f64) = (15.0, 20.0);
 
 /// Opens `path` in a new top-level window ("new window per file" mode).
 /// The path reaches the new webview through an init-script global rather
-/// than the URL, so Windows paths need no URL encoding. Must be async:
-/// creating a window from a synchronous command deadlocks on Windows.
+/// than the URL, so Windows paths need no URL encoding; so do the lines to
+/// land on, if any (numbers only). Must be async: creating a window from a
+/// synchronous command deadlocks on Windows.
 #[tauri::command]
-pub async fn open_document_window(app: AppHandle, path: String) -> Result<(), CommandError> {
+pub async fn open_document_window(
+    app: AppHandle,
+    path: String,
+    line: Option<u32>,
+    end_line: Option<u32>,
+) -> Result<(), CommandError> {
     let label = next_window_label();
     let path_js = serde_json::to_string(&path).map_err(|e| CommandError::Io(e.to_string()))?;
+    let at_js = match line {
+        Some(l) => format!("window.__RMD_OPEN_AT__ = {{ line: {l}, endLine: {} }};", end_line.unwrap_or(l).max(l)),
+        None => String::new(),
+    };
     let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
         .title("remarkdown")
         .inner_size(1100.0, 780.0)
@@ -145,7 +243,7 @@ pub async fn open_document_window(app: AppHandle, path: String) -> Result<(), Co
     let builder = builder.decorations(false);
     let dev_url = crate::navigation::dev_url(&app);
     crate::navigation::lock_to_app(builder, dev_url)
-        .initialization_script(format!("window.__RMD_OPEN__ = {path_js};"))
+        .initialization_script(format!("window.__RMD_OPEN__ = {path_js};{at_js}"))
         .build()
         .map_err(|e| CommandError::Io(e.to_string()))?;
     Ok(())
@@ -154,6 +252,75 @@ pub async fn open_document_window(app: AppHandle, path: String) -> Result<(), Co
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paths(v: Vec<PendingOpen>) -> Vec<String> {
+        v.into_iter().map(|o| o.path).collect()
+    }
+
+    #[test]
+    fn line_suffixes_after_a_document_extension_are_places() {
+        assert_eq!(split_place("a.md:42"), ("a.md", Some((42, 42))));
+        assert_eq!(split_place("a.md:42-50"), ("a.md", Some((42, 50))));
+        assert_eq!(split_place("a.md:42:7"), ("a.md", Some((42, 42))));
+        assert_eq!(split_place("a.md#L42"), ("a.md", Some((42, 42))));
+        assert_eq!(split_place("a.md#L42-L50"), ("a.md", Some((42, 50))));
+        assert_eq!(split_place("a.md#L42-50"), ("a.md", Some((42, 50))));
+        assert_eq!(split_place("Notes.MARKDOWN:3"), ("Notes.MARKDOWN", Some((3, 3))));
+        // A backwards range is the same lines.
+        assert_eq!(split_place("a.md:50-42"), ("a.md", Some((42, 50))));
+    }
+
+    #[test]
+    fn anything_else_is_left_as_written() {
+        // A drive colon is not a line.
+        assert_eq!(split_place(r"C:\x\a.md"), (r"C:\x\a.md", None));
+        // Not digits: a stream name on Windows, which stays refused.
+        assert_eq!(split_place("a.md:abc"), ("a.md:abc", None));
+        // Only directly after a document extension.
+        assert_eq!(split_place("a.txt:4"), ("a.txt:4", None));
+        assert_eq!(split_place("a:4"), ("a:4", None));
+        // At most seven digits; line 0 isn't a line.
+        assert_eq!(split_place("a.md:12345678"), ("a.md:12345678", None));
+        assert_eq!(split_place("a.md:0"), ("a.md:0", None));
+        assert_eq!(split_place("a.md#L"), ("a.md#L", None));
+        assert_eq!(split_place("a.md#setup"), ("a.md#setup", None));
+        assert_eq!(split_place("a.md:4-"), ("a.md:4-", None));
+    }
+
+    #[test]
+    fn argv_with_a_line_opens_the_file_at_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.md");
+        std::fs::write(&a, "x").unwrap();
+        let argv = vec!["exe".to_string(), format!("{}:42-50", a.to_string_lossy())];
+        let got = extract_open_paths(&argv, dir.path());
+        assert_eq!(got, vec![PendingOpen { path: a.to_string_lossy().into_owned(), line: Some(42), end_line: Some(50) }]);
+        let rel = extract_open_paths(&["exe".into(), "a.md#L7".into()], dir.path());
+        assert_eq!((rel[0].line, rel[0].end_line), (Some(7), Some(7)));
+    }
+
+    #[test]
+    fn the_same_file_twice_keeps_the_first_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "x").unwrap();
+        let got = extract_open_paths(&["exe".into(), "a.md:3".into(), "a.md".into(), "a.md:9".into()], dir.path());
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].line, Some(3));
+    }
+
+    #[test]
+    fn a_missing_file_with_a_line_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(extract_open_paths(&["exe".into(), "gone.md:4".into()], dir.path()).is_empty());
+    }
+
+    #[test]
+    fn pending_opens_reach_the_page_in_camel_case() {
+        let o = PendingOpen { path: "a.md".into(), line: Some(1), end_line: Some(2) };
+        assert_eq!(serde_json::to_value(&o).unwrap(), serde_json::json!({ "path": "a.md", "line": 1, "endLine": 2 }));
+        let plain = serde_json::to_value(PendingOpen::plain("b.md")).unwrap();
+        assert_eq!(plain, serde_json::json!({ "path": "b.md" }));
+    }
 
     #[test]
     fn skips_exe_and_flags_and_keeps_existing_files() {
@@ -165,7 +332,7 @@ mod tests {
             "--flag".to_string(),
             a.to_string_lossy().into_owned(),
         ];
-        assert_eq!(extract_open_paths(&argv, dir.path()), vec![a.to_string_lossy().into_owned()]);
+        assert_eq!(paths(extract_open_paths(&argv, dir.path())), vec![a.to_string_lossy().into_owned()]);
     }
 
     #[test]
@@ -174,7 +341,7 @@ mod tests {
         std::fs::write(dir.path().join("b.md"), "x").unwrap();
         let argv = vec!["exe".to_string(), "b.md".to_string()];
         assert_eq!(
-            extract_open_paths(&argv, dir.path()),
+            paths(extract_open_paths(&argv, dir.path())),
             vec![dir.path().join("b.md").to_string_lossy().into_owned()]
         );
     }
@@ -189,14 +356,14 @@ mod tests {
         let sa = a.to_string_lossy().into_owned();
         let sb = b.to_string_lossy().into_owned();
         let argv = vec!["exe".into(), sb.clone(), "missing.md".into(), sa.clone(), sb.clone()];
-        assert_eq!(extract_open_paths(&argv, dir.path()), vec![sb, sa]);
+        assert_eq!(paths(extract_open_paths(&argv, dir.path())), vec![sb, sa]);
     }
 
     #[test]
     fn directories_are_not_files() {
         let dir = tempfile::tempdir().unwrap();
         let argv = vec!["exe".to_string(), dir.path().to_string_lossy().into_owned()];
-        assert!(extract_open_paths(&argv, dir.path()).is_empty());
+        assert!(paths(extract_open_paths(&argv, dir.path())).is_empty());
     }
 
     #[test]
@@ -204,9 +371,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("a.md"), "x").unwrap();
-        let plain = extract_open_paths(&["exe".into(), "a.md".into()], dir.path());
-        let dotted = extract_open_paths(&["exe".into(), "./a.md".into()], dir.path());
-        let parent = extract_open_paths(&["exe".into(), "sub/../a.md".into()], dir.path());
+        let plain = paths(extract_open_paths(&["exe".into(), "a.md".into()], dir.path()));
+        let dotted = paths(extract_open_paths(&["exe".into(), "./a.md".into()], dir.path()));
+        let parent = paths(extract_open_paths(&["exe".into(), "sub/../a.md".into()], dir.path()));
         assert_eq!(plain.len(), 1);
         assert_eq!(dotted, plain);
         assert_eq!(parent, plain);
@@ -220,9 +387,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("a.md"), "x").unwrap();
-        let plain = extract_open_paths(&["exe".into(), "a.md".into()], dir.path());
-        let dotted = extract_open_paths(&["exe".into(), r".\a.md".into()], dir.path());
-        let parent = extract_open_paths(&["exe".into(), r"sub\..\a.md".into()], dir.path());
+        let plain = paths(extract_open_paths(&["exe".into(), "a.md".into()], dir.path()));
+        let dotted = paths(extract_open_paths(&["exe".into(), r".\a.md".into()], dir.path()));
+        let parent = paths(extract_open_paths(&["exe".into(), r"sub\..\a.md".into()], dir.path()));
         assert_eq!(plain.len(), 1);
         assert_eq!(dotted, plain);
         assert_eq!(parent, plain);
@@ -238,7 +405,7 @@ mod tests {
         std::fs::write(&file, "x").unwrap();
         let url = tauri::Url::from_file_path(&file).unwrap();
         assert!(url.as_str().contains("My%20Notes"));
-        assert_eq!(paths_from_file_urls(&[url]), vec![file.to_string_lossy().into_owned()]);
+        assert_eq!(paths(paths_from_file_urls(&[url])), vec![file.to_string_lossy().into_owned()]);
     }
 
     #[test]
@@ -247,7 +414,7 @@ mod tests {
         let missing = tauri::Url::from_file_path(dir.path().join("gone.md")).unwrap();
         let web = tauri::Url::parse("https://example.com/a.md").unwrap();
         let folder = tauri::Url::from_file_path(dir.path()).unwrap();
-        assert!(paths_from_file_urls(&[web, missing, folder]).is_empty());
+        assert!(paths(paths_from_file_urls(&[web, missing, folder])).is_empty());
     }
 
     #[test]
@@ -260,7 +427,7 @@ mod tests {
         let ua = tauri::Url::from_file_path(&a).unwrap();
         let ub = tauri::Url::from_file_path(&b).unwrap();
         assert_eq!(
-            paths_from_file_urls(&[ub.clone(), ua.clone(), ub]),
+            paths(paths_from_file_urls(&[ub.clone(), ua.clone(), ub])),
             vec![b.to_string_lossy().into_owned(), a.to_string_lossy().into_owned()]
         );
     }
@@ -349,9 +516,9 @@ mod tests {
     #[test]
     fn queue_drains_once() {
         let q = PendingOpens::default();
-        q.push(vec!["a".into(), "b".into()]);
-        q.push(vec!["c".into()]);
-        assert_eq!(q.take(), vec!["a".to_string(), "b".to_string(), "c".to_string()]);
+        q.push(vec![PendingOpen::plain("a"), PendingOpen::plain("b")]);
+        q.push(vec![PendingOpen::plain("c")]);
+        assert_eq!(paths(q.take()), vec!["a".to_string(), "b".to_string(), "c".to_string()]);
         assert!(q.take().is_empty());
     }
 }

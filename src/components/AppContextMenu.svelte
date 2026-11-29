@@ -13,7 +13,10 @@
   import { highlightSelection } from '../lib/highlight-selection';
   import { addNoteForSelection } from '../lib/note-actions';
   import { showInFolder, copyPath } from '../lib/file-actions';
-  import { jumpToSection } from '../lib/section-jump';
+  import { goToFragment } from '../lib/place';
+  import { linesOf, linesOfRange, formatSpot } from '../lib/source-lines';
+  import { editMode } from '../stores/edit-mode';
+  import { goToOpen } from '../stores/go-to';
   import { addToast } from '../stores/toasts';
   import { undoAnnot, redoAnnot, canUndoAnnot, canRedoAnnot } from '../stores/annots';
   import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -95,9 +98,14 @@
     addNote: () => { restore(); addNoteForSelection(); },
     copyLink: (href) => { void copyText(href).then(() => addToast({ kind: 'info', message: 'Link address copied.' })); },
     goToSection: (href) => {
-      const id = decodeURIComponent(href.slice(1));
-      const el = get(currentViewerRoot)?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
-      if (el) jumpToSection(el);
+      const root = get(currentViewerRoot);
+      let id: string;
+      try {
+        id = decodeURIComponent(href.slice(1));
+      } catch {
+        return;
+      }
+      if (root) goToFragment(root, id);
     },
     toggleEdit: () => toggleEditMode(),
     enterReader: () => toggleReaderMode(),
@@ -112,7 +120,20 @@
       const what = redoAnnot();
       if (what) addToast({ kind: 'info', message: `Redone: ${what}.` });
     },
+    copySpot: (spot) => { void copyText(spot).then(() => addToast({ kind: 'info', message: `Copied ${spot}` })); },
+    goTo: () => goToOpen.set(true),
   };
+
+  // Where on the page the click (or the selection) is, as `path:4-6`: what
+  // "Copy link to this spot" copies. None while editing (the editor's page
+  // isn't the one the lines were counted on) or off the article's text.
+  function spotFor(kind: string, clicked: Element | null, range: Range | null): string | undefined {
+    const path = get(doc)?.path;
+    const root = get(currentViewerRoot);
+    if (!path || !root || get(editMode) || (kind !== 'page' && kind !== 'link')) return undefined;
+    const lines = range && !range.collapsed ? linesOfRange(range, root) : linesOf(clicked, root);
+    return lines ? formatSpot(path, lines) : undefined;
+  }
 
   function onContextMenu(e: MouseEvent): void {
     // Another menu (a highlight's, a tab's…) has it.
@@ -136,8 +157,9 @@
       hasSelection = !!savedRange && !savedRange.collapsed;
     }
 
+    const spot = spotFor(kind, e.target as Element | null, savedRange);
     const items = menuFor(
-      { kind, readerMode: get(readerMode), hasSelection, readOnly, href, path: get(doc)?.path, canUndo: canUndoAnnot(), canRedo: canRedoAnnot() },
+      { kind, readerMode: get(readerMode), hasSelection, readOnly, href, path: get(doc)?.path, canUndo: canUndoAnnot(), canRedo: canRedoAnnot(), spot, editMode: get(editMode) },
       actions,
     );
     menu = items ? { x: e.clientX, y: e.clientY, items } : null;

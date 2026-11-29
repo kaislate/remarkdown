@@ -74,3 +74,16 @@ it('a document opening for reading never waits for the editor', async () => {
   await loadIntoSession(s, '/read.md');
   expect(get(s.doc)?.path).toBe('/read.md');
 });
+
+// A file opened at a place (notes.md:42, other.md#setup) opens ready to
+// read there instead: the editor's page isn't the one the lines are
+// counted on, and nobody has asked to edit yet.
+it('a document opened at a place stays in reading view, even with "ready to edit"', async () => {
+  setEditorImportForTests(async () => ({ default: () => {} }));
+  updateSettings({ openInEditMode: true });
+  const s = createSession();
+  s.pendingPlace = { kind: 'lines', start: 4, end: 4 };
+  await loadIntoSession(s, '/placed.md');
+  expect(get(s.editMode)).toBe(false);
+  updateSettings({ openInEditMode: false });
+});

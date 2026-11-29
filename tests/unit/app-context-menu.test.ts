@@ -4,7 +4,7 @@ import { classify, menuFor, selectionToKeep, type ClickContext, type MenuActions
 const actions = (): MenuActions => ({
   cut: vi.fn(), copy: vi.fn(), paste: vi.fn(), selectAll: vi.fn(), highlight: vi.fn(), addNote: vi.fn(),
   copyLink: vi.fn(), goToSection: vi.fn(), toggleEdit: vi.fn(), enterReader: vi.fn(), leaveReader: vi.fn(),
-  showInFolder: vi.fn(), copyPath: vi.fn(), undo: vi.fn(), redo: vi.fn(),
+  showInFolder: vi.fn(), copyPath: vi.fn(), undo: vi.fn(), redo: vi.fn(), copySpot: vi.fn(), goTo: vi.fn(),
 });
 const labels = (ctx: ClickContext) => (menuFor(ctx, actions()) ?? []).map((i) => (i === 'separator' ? '—' : i.label));
 
@@ -53,8 +53,27 @@ describe('the menu for it', () => {
 
   it('the page with nothing selected: what to do with the document', () => {
     expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\\d\\a.md' })).toEqual([
-      'Edit', 'Reader mode', '—', 'Show in folder', 'Copy file path', '—', 'Select all',
+      'Edit', 'Reader mode', 'Go to…', '—', 'Show in folder', 'Copy file path', '—', 'Select all',
     ]);
+  });
+
+  it('no Go to… while editing (the margin around the editor is still the page)', () => {
+    expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\d\a.md', editMode: true })).not.toContain('Go to…');
+  });
+
+  it('a spot on the page can be copied as a link, with or without a selection, in reader mode too', () => {
+    const spot = 'C:\\d\\a.md:4-6';
+    expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\\d\\a.md', spot })).toEqual([
+      'Edit', 'Reader mode', 'Go to…', '—', 'Show in folder', 'Copy file path', 'Copy link to this spot', '—', 'Select all',
+    ]);
+    expect(labels({ kind: 'page', readerMode: false, hasSelection: true, spot })).toEqual([
+      'Copy', 'Copy link to this spot', '—', 'Highlight', 'Add a re.mark', '—', 'Select all',
+    ]);
+    expect(labels({ kind: 'page', readerMode: true, hasSelection: false, spot })).toEqual(['Copy link to this spot', '—', 'Leave reader mode']);
+    const a = actions();
+    const m = menuFor({ kind: 'page', readerMode: true, hasSelection: false, spot }, a)!;
+    (m[0] as { onSelect: () => void }).onSelect();
+    expect(a.copySpot).toHaveBeenCalledWith(spot);
   });
 
   it('undo and redo come first when there are annotation changes to undo or redo', () => {

@@ -1,0 +1,268 @@
+<script lang="ts">
+  // "What's new in remarkdown 0.9.1": shown once after updating (App.svelte),
+  // and from Settings → About. A few pages, each a picture and a short
+  // explanation, some with a way to try it there and then. However it's
+  // closed, this version counts as seen.
+  import { closeModal, activeModal } from '../stores/modals';
+  import { settings, updateSettings } from '../stores/settings';
+  import { goToOpen } from '../stores/go-to';
+  import { whatsNewPages, ALSO_NEW, WHATS_NEW_VERSION } from '../lib/whats-new';
+  import Depiction from './settings/Depiction.svelte';
+
+  const isOpen = $derived($activeModal?.kind === 'whats-new');
+  const pages = $derived(isOpen ? whatsNewPages() : []);
+  let index = $state(0);
+  const page = $derived(pages[index]);
+  const last = $derived(index === pages.length - 1);
+
+  $effect(() => {
+    if (isOpen) index = 0;
+  });
+
+  function close() {
+    updateSettings({ whatsNewSeen: WHATS_NEW_VERSION });
+    closeModal();
+  }
+
+  function tryGoTo() {
+    close();
+    goToOpen.set(true);
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!isOpen) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    } else if (e.key === 'ArrowRight' && !last) {
+      index += 1;
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      index -= 1;
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+{#if isOpen && page}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="scrim" onclick={close} role="presentation">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="whats-new glass"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="whats-new-title"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+    >
+      <header>
+        <h2 id="whats-new-title">What's new in remarkdown {WHATS_NEW_VERSION}</h2>
+        <button class="close" aria-label="Close" onclick={close}>×</button>
+      </header>
+
+      <div class="page">
+        <div class="picture"><Depiction name={page.depiction} playing value={$settings.showSourceLines} /></div>
+        <h3>{page.title}</h3>
+        <p>{page.body}</p>
+        {#if page.example}<code class="example">{page.example}</code>{/if}
+        {#if page.action === 'go-to'}
+          <button class="secondary" onclick={tryGoTo}>Try Go to…</button>
+        {:else if page.action === 'line-numbers'}
+          <label class="switch-row">
+            <span>Show line numbers on hover</span>
+            <button
+              class="switch"
+              role="switch"
+              aria-label="Show line numbers on hover"
+              aria-checked={$settings.showSourceLines}
+              onclick={() => updateSettings({ showSourceLines: !$settings.showSourceLines })}
+            ><span class="knob"></span></button>
+          </label>
+        {/if}
+        {#if last}<p class="also">{ALSO_NEW}</p>{/if}
+      </div>
+
+      <footer>
+        <div class="dots" aria-label={`Page ${index + 1} of ${pages.length}`} role="img">
+          {#each pages as p, i (p.id)}<span class="dot" class:on={i === index}></span>{/each}
+        </div>
+        <div class="buttons">
+          {#if index > 0}<button class="cancel" onclick={() => (index -= 1)}>Back</button>{/if}
+          {#if last}
+            <button class="primary" onclick={close}>Got it</button>
+          {:else}
+            <button class="primary" onclick={() => (index += 1)}>Next</button>
+          {/if}
+        </div>
+      </footer>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: grid;
+    place-items: center;
+    z-index: 320;
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+  .whats-new {
+    width: min(460px, calc(100vw - 32px));
+    max-height: 88vh;
+    padding: 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    background:
+      linear-gradient(var(--bg-1), var(--bg-1)),
+      var(--glass-fill);
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  h2 {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--fg-0);
+  }
+  .close {
+    background: transparent;
+    border: 0;
+    color: var(--fg-2);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 2px 6px;
+    line-height: 1;
+  }
+  .close:hover { color: var(--fg-0); }
+
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 300px;
+  }
+  .picture :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 190px;
+  }
+  h3 {
+    margin: 4px 0 0;
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--fg-0);
+  }
+  p {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--fg-1);
+  }
+  .example {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+  .also {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--fg-2);
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--fg-1);
+  }
+  .switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: var(--bg-2);
+    cursor: pointer;
+    padding: 0;
+    flex: none;
+  }
+  .switch .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--fg-2);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .switch[aria-checked='true'] { background: var(--accent-soft); border-color: var(--accent); }
+  .switch[aria-checked='true'] .knob { transform: translateX(16px); background: var(--accent); }
+
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .dots { display: flex; gap: 6px; }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--fg-2);
+    opacity: 0.35;
+  }
+  .dot.on { background: var(--accent); opacity: 1; }
+  .buttons { display: flex; gap: 8px; }
+  button.primary,
+  button.secondary,
+  button.cancel {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button.primary {
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  button.secondary {
+    align-self: flex-start;
+    border: 1px solid var(--accent-soft);
+    background: transparent;
+    color: var(--accent);
+  }
+  button.cancel {
+    border: 1px solid var(--glass-border);
+    background: transparent;
+    color: var(--fg-1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .switch .knob { transition: none; }
+  }
+</style>

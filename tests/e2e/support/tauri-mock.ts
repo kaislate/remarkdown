@@ -111,9 +111,11 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
       return;
     }
     case 'take_pending_opens': {
-      const queued = (window as any).__E2E_PENDING_OPENS__ ?? [];
+      // As launch.rs sends them: { path, line?, endLine? }. Specs may
+      // queue a bare path for a file opened without a place.
+      const queued: Array<string | { path: string; line?: number; endLine?: number }> = (window as any).__E2E_PENDING_OPENS__ ?? [];
       (window as any).__E2E_PENDING_OPENS__ = [];
-      return queued;
+      return queued.map((o) => (typeof o === 'string' ? { path: o } : o));
     }
     case 'open_document_window': {
       const opened = (window as any).__E2E_WINDOWS__ ?? [];
@@ -147,8 +149,19 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
     case 'load_settings':
       // Specs behave like an existing install (no first-run dialog) unless
       // they set __E2E_FRESH_INSTALL__ before the app loads.
-      return localStorage.getItem('rmd-settings')
-        ?? ((window as any).__E2E_FRESH_INSTALL__ ? null : JSON.stringify({ schemaVersion: 1, onboardingCompleted: true }));
+      // Nor do they get "What's new" (WhatsNew.svelte) over the page,
+      // unless they set __E2E_WHATS_NEW__: it counts as seen.
+      {
+        const stored = localStorage.getItem('rmd-settings')
+          ?? ((window as any).__E2E_FRESH_INSTALL__ ? null : JSON.stringify({ schemaVersion: 1, onboardingCompleted: true }));
+        if (stored === null || (window as any).__E2E_WHATS_NEW__) return stored;
+        try {
+          const s = JSON.parse(stored);
+          return JSON.stringify({ whatsNewSeen: '999.0.0', ...s });
+        } catch {
+          return stored;
+        }
+      }
     case 'save_settings':
       localStorage.setItem('rmd-settings', args?.json as string);
       return;
@@ -190,7 +203,7 @@ export function convertFileSrc(path: string): string {
 (window as any).__E2E_SET_DIALOG_PATH__ = (path: string | null) => {
   (window as any).__E2E_DIALOG_PATH__ = path;
 };
-(window as any).__E2E_QUEUE_OPENS__ = (paths: string[]) => {
+(window as any).__E2E_QUEUE_OPENS__ = (paths: Array<string | { path: string; line?: number; endLine?: number }>) => {
   (window as any).__E2E_PENDING_OPENS__ = [...((window as any).__E2E_PENDING_OPENS__ ?? []), ...paths];
 };
 (window as any).__E2E_CLEAR_ALL__ = () => {

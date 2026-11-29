@@ -238,6 +238,8 @@ async function activateSessionNow(id: string): Promise<void> {
 export function restoreScroll(session: DocSession): void {
   void tick().then(() => {
     if (get(activeSession) !== session) return;
+    // Opened at a place: the Viewer takes it there instead (lib/place.ts).
+    if (session.pendingPlace) return;
     const el = get(viewerScroll);
     if (!el) return;
     if (session.scrollTop != null) {

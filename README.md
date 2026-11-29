@@ -13,7 +13,7 @@
 
 </div>
 
-![Status: 0.8.0](https://img.shields.io/badge/status-0.8.0-2ea44f)
+![Status: 0.9.1](https://img.shields.io/badge/status-0.9.1-2ea44f)
 ![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0078D4)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri)
 ![Built with Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte)
@@ -21,27 +21,19 @@
 
 ---
 
-## 🎉 New in 0.8.0: reader mode, and every diagram editable
+## 🎉 New in 0.9.1: find your place, on Windows, Mac and Linux
 
-- **👋 Pick how you want to use it.** First launch asks: **Reader**, **Annotator** or **Writer**. Each sets remarkdown up for you, and you can adjust it before you start. Updating to 0.8.0 starts everyone fresh: settings go back to the new defaults (your annotations and recent files stay).
-- **📖 Reader mode** has nothing on screen but the page:
-  - **Six page styles**, including the new **Textured** paper.
-  - The contents beside the page, with minutes left.
-  - **Smooth Edge-style scrolling**.
-  - An ink-drying swap in and out, and grey ink that soaks in from the pointer while you rest.
-- **✍️ Edit mode can make everything:**
-  - A **Text style** menu for headings, lists and quotes; typing `# `, `- ` or `> ` works too.
-  - Divider lines, **pictures** and **formulas**.
-  - Formulas, front matter and list markers are now saved exactly as written.
-  - Saving asks first instead of overwriting a file another program changed.
-- **🧜 Every diagram can be changed:**
-  - Click to edit flowcharts, sequence, state, class, database, pie, gantt, timeline, mind-map and board diagrams.
-  - Charts such as bar & line, journey and radar edit as **tables**.
-  - Everything else has a text panel with a live drawing beside it.
-- **🖍 Undo for annotations** (`Ctrl+Z` / `Ctrl+Y`), tidy **arrows and brackets**, and **margin notes** out of preview.
-- **🗂 Tabs on the left**, hideable tabs, right-click menus everywhere, and a new **Settings** window with a picture of what each option does.
+- **🧭 Open right where you're pointed.** When an assistant, a terminal or another app points at a line, such as `notes.md:42`, remarkdown opens the document right there and lights the spot up for a moment. `notes.md:40-55`, `notes.md:42:7` and `notes.md#L42` work too.
+- **🔗 Links land on their section.** A link to `other.md#setup` opens the other document at its "Setup" heading. `#setup` does the same within a page.
+- **🎯 Go to… (`Ctrl+G`).** Type a line, a range like `40-55`, or a few letters of a heading.
+- **📋 Copy link to this spot.** Right-click a paragraph, or some selected text, to copy `notes.md:42-48`, ready to paste to an assistant or a colleague.
+- **🔢 Line numbers, only when you want them.** Turn on **Settings → Reading → Show line numbers on hover** and the file's lines appear faintly beside the paragraph you point at. There's no gutter: the page stays a page.
+- **🍎🐧 Mac and Linux**, a `.dmg`, an AppImage and an rpm, alongside Windows.
+- **⚡ Faster opening** of documents you double-click, and a round of **🔒 security fixes** from an October audit.
 
-**[Everything in 0.8.0, and every earlier release →](CHANGELOG.md)**
+Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
+
+**[Everything in 0.9.1, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -112,6 +104,13 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
 - **Reading progress** remembered per file, **zoom** (`Ctrl +` / `Ctrl -` / `Ctrl 0`), dark or light UI, and a faint file-name watermark down the left margin.
 - **File watcher:** edit the file in another program and remarkdown reloads within about a second, keeping annotations anchored.
 
+### 🧭 Finding your place
+- **Open at a line.** `remarkdown notes.md:42` (also `:40-55`, `:42:7`, `#L42`) opens the document there. The page glides to the spot and marks it for a moment. If that document is being edited, it stays put and tells you how to get there afterwards.
+- **Links between documents** keep their section: `other.md#setup` lands on the heading "Setup", the way GitHub names headings.
+- **Go to…** (`Ctrl+G`, or right-click the page): a line, a range, or part of a heading.
+- **Copy link to this spot** on the right-click menu copies `path/to/notes.md:42-48` for the paragraph or selection.
+- **Show line numbers on hover** (off by default) names the lines beside the paragraph under the pointer.
+
 ### ✍️ Editing
 - **`Ctrl+E`** (or the pencil) turns the page into a live editor that looks like what you were reading. Toggle back and your annotations re-anchor onto the edited text.
 - **Text style menu:**
@@ -163,8 +162,9 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
 
 ### ⚙️ Settings and first run
 - **"How do you want to use remarkdown?"** offers three starting layouts with real screenshots. You can reopen it from **Settings → About**.
+- **What's new** walks you through a new version's changes once, after you update. You can reopen it from **Settings → About**.
 - **Settings window:**
-  - 41 options in seven sections, with search.
+  - 42 options in seven sections, with search.
   - A small moving picture of what each option does.
   - Every change applies live.
 - **Hand-drawn tutorial** whose arrows point at each control wherever your layout puts it. Press `?` to show it again.
@@ -198,6 +198,7 @@ A colour strip appears above the tools while Highlight or Draw is active. Right-
 | `Esc` | Close what's open; leave reader mode |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (annotations outside the editor, text inside it) |
 | `Ctrl+O` | Open a file |
+| `Ctrl+G` | Go to a line or a heading |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+W` | Close the tab |
 | `Ctrl+Shift+B` | Show / hide the tabs |
@@ -283,6 +284,10 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
+- **0.9.1**:
+  - Open a document at a line (`notes.md:42`), Go to…, Copy link to this spot, and line numbers on hover.
+  - Links to another document's section land on it.
+  - Mac and Linux builds, faster opening of double-clicked documents, and security fixes.
 - **0.8.0**:
   - Starting layouts.
   - Reader mode with six page styles, contents beside the page, smooth scrolling and ink effects.

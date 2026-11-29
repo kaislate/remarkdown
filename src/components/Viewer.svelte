@@ -8,6 +8,7 @@
   import DrawLayer from './DrawLayer.svelte';
   import MermaidRenderer from './MermaidRenderer.svelte';
   import MarginaliaColumn from './MarginaliaColumn.svelte';
+  import SourceLineHint from './SourceLineHint.svelte';
   import { readerMode } from '../stores/reader-mode';
   import { reattachTarget, cancelReattach } from '../stores/reattach';
   import { createAnchor, rangeTouchesDiagram, DIAGRAM_ANNOTATION_HINT } from '../lib/anchoring';
@@ -22,7 +23,7 @@
   import type { Debounced } from '../lib/editor/debounce';
   import { settings } from '../stores/settings';
   import { activeSession } from '../stores/sessions';
-  import { onBeforeSwitch } from '../stores/tabs';
+  import { onBeforeSwitch, restoreScroll } from '../stores/tabs';
   import { onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { installSmoothScroll, GLIDE_SCALES } from '../lib/smooth-scroll';
@@ -31,7 +32,7 @@
   import { linkAction } from '../lib/link-action';
   import { openPaths } from '../lib/open-files';
   import { openExternal } from '../lib/tauri-api';
-  import { jumpToSection } from '../lib/section-jump';
+  import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
 
   // No cross-fade under reduced motion, nor on the E-ink reader theme
   // (no animation at all there).
@@ -234,12 +235,16 @@
       const href = a.getAttribute('href');
       const action = linkAction(href, get(doc)?.dir);
       if (action.kind === 'scroll') {
-        // Looked for in the article: getElementById would find the first
-        // element on the whole page with that id, which may be the app's.
-        const target = [...root.querySelectorAll<HTMLElement>('[id]')].find((el) => el.id === action.id);
-        if (target) jumpToSection(target);
+        // Looked for in the article only (lib/place.ts): getElementById
+        // would find the first element on the whole page with that id,
+        // which may be the app's. A footnote by its id, a heading by name.
+        goToFragment(root, action.id);
       } else if (action.kind === 'open') {
-        void openPaths([action.path]);
+        // Its #section, if any, is where the opened page lands.
+        const places = action.fragment
+          ? new Map([[action.path, { kind: 'fragment' as const, text: action.fragment }]])
+          : undefined;
+        void openPaths([action.path], { places });
       } else if (action.kind === 'external') {
         openExternal(action.url).catch((err) => {
           addToast({ kind: 'error', message: `Could not open the link: ${String(err)}` });
@@ -252,6 +257,31 @@
       root.removeEventListener('click', onLink);
       root.removeEventListener('auxclick', onLink);
     };
+  });
+
+  // A tab opened at a place (`notes.md:42`, a link's #section) goes there
+  // once its page is on screen: after the html is in and laid out, and
+  // after anything that restores a reading position (doc.ts waits two
+  // frames; this waits three), so the place wins.
+  $effect(() => {
+    void $placeRequests;
+    const currentDoc = $doc;
+    const session = $activeSession;
+    const root = articleEl;
+    if (!currentDoc || !root || !session.pendingPlace) return;
+    let frame = 0;
+    let left = 3;
+    const step = () => {
+      if (--left > 0) {
+        frame = requestAnimationFrame(step);
+        return;
+      }
+      if (get(activeSession) !== session || !root.isConnected) return;
+      // Couldn't go there: back to where this tab was instead.
+      if (!applyPendingPlace(session, root)) restoreScroll(session);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
   });
 
   // Carries a reader for the edited markdown, not the text: the document is
@@ -382,6 +412,7 @@
         </article>
         {#if !$editMode}
           <MermaidRenderer {articleEl} />
+          {#if $settings.showSourceLines && articleEl}<SourceLineHint root={articleEl} />{/if}
           <HighlightLayer />
           <NoteLayer />
           <!-- Marginalia hugs the text-frame's right edge (left:100% + 32px

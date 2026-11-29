@@ -4,6 +4,59 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
+## 0.9.1 — 🧭 Find your place
+
+*Released 2026-11-28 · [v0.9.1](https://github.com/kaislate/remarkdown/releases/tag/v0.9.1)*
+
+**When something points at a line in your document, remarkdown now takes you there.** Assistants, terminals, diffs and logs talk about "line 42". The page still never shows you line numbers unless you ask, but it now understands them. This is also the first stable release for Mac and Linux. ([#32](https://github.com/kaislate/remarkdown/issues/32), [#33](https://github.com/kaislate/remarkdown/issues/33))
+
+### 🧭 Open right where you're pointed
+
+- Open a document as `notes.md:42` and it opens scrolled to that line. The spot washes in highlight yellow for a moment, so it's plain where you landed.
+- `notes.md:40-55` marks the whole range. `notes.md:42:7` (line and column, as many tools print it) and `notes.md#L42` work too.
+- Already open? Its tab comes forward and goes to the line.
+- If the document is being edited, it stays where it is and tells you how to get there once you're done. With **Open documents ready to edit** on, a document opened at a line opens ready to read there instead.
+
+### 🔗 Links land on their section
+
+- A link to `other.md#setup` opens the other document at its **Setup** heading. Headings are named the way GitHub names them, so `#getting-started` finds "Getting started", and a second "Notes" heading is `#notes-1`.
+- `#setup` within a page now finds the heading too. Before, only footnotes worked.
+- `other.md#L42` opens the other document at line 42.
+
+### 🎯 Go to… (`Ctrl+G`)
+
+- Press `Ctrl+G` (`⌘G` on a Mac), or right-click the page and choose **Go to…**.
+- Type a line number, a range like `40-55`, or a few letters of a heading. Matching headings are listed as you type: pick one with the arrow keys and Enter.
+
+### 📋 Copy link to this spot
+
+- Right-click a paragraph and choose **Copy link to this spot**. You get the document and its lines, such as `C:\Notes\notes.md:42-48`, ready to paste to an assistant or a colleague.
+- With text selected, it copies the lines the selection covers. It works in reader mode too.
+
+### 🔢 Line numbers, only when you want them
+
+- **Settings → Reading → Show line numbers on hover** (off by default) shows the file's lines faintly in the margin beside the paragraph you point at. There's no gutter, so the page stays a page.
+
+### 👋 What's new
+
+- After updating, a short **What's new** walk-through shows each of these once, with a button to try Go to… and a switch for line numbers. It's in **Settings → About** after that.
+
+### ⚡ Faster, and safer
+
+- **Double-clicked documents open faster**, most of all when many saved tabs reopen: with 30 saved tabs, from about 1.5 s to about 0.7 s on Windows. Big documents type, save and colour their code faster in edit mode, and the reader scrolls and draws with less work.
+- **Security fixes from an October audit.** A document you open (or a diagram, picture or annotations file next to it) can no longer take over the window, reach files or network shares, or freeze the app. The app now has a Content Security Policy.
+- **No picture can get your Windows login.** On Windows, a picture from a server on your network (such as `http://fileserver/x.png`) could make remarkdown answer that server's login request with your Windows account, without asking. remarkdown now never signs in to a server by itself. Pictures from servers that don't ask for a login still load.
+- **A link to a `.mkd`, `.mdown`, `.mkdn` or `.mdwn` file** now opens it.
+- **A picture written as `//host/x.png`** no longer loads. It's a path to another computer's share on Mac and Linux.
+
+### 🔒 On security, for this release
+
+- Line suffixes are taken off a launch argument before anything looks at the disk: on Windows `notes.md:42` is otherwise a hidden stream inside the file. The path then goes through the same checks as before. Only the line numbers travel with it.
+- The `#section` of a link is only ever compared with the opened page's own headings. It never changes which file opens.
+- There is deliberately no `remarkdown://` link scheme yet: any web page could start one, which is how similar features in other apps have been abused.
+
+---
+
 ## 0.9.0 — 🍎🐧 remarkdown on Mac and Linux
 
 *Pre-release 2026-10-31 · [v0.9.0](https://github.com/kaislate/remarkdown/releases/tag/v0.9.0)*

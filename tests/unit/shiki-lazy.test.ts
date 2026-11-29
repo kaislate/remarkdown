@@ -51,9 +51,10 @@ function fence(lang: string, code: string): string {
   return '```' + lang + '\n' + code + '```\n';
 }
 
-// What render() put in place of each fence, in order.
+// What render() put in place of each fence, in order (without the page's
+// own bookkeeping: block ids and source lines).
 function shikiBlocks(html: string): string[] {
-  return (html.match(/<pre class="shiki[\s\S]*?<\/pre>/g) ?? []).map((b) => b.replace(/ data-block-id="[^"]*"/, ''));
+  return (html.match(/<pre class="shiki[\s\S]*?<\/pre>/g) ?? []).map((b) => b.replace(/ data-block-id="[^"]*"/, '').replace(/ data-src="[^"]*"/, ''));
 }
 
 describe('reader code highlighting, grammars loaded on demand', () => {

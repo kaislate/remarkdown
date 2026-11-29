@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { WHATS_NEW_VERSION } from '../lib/whats-new';
   // The Settings window: sections on the left, option cards on the right,
   // and a search box that looks across every section. Cards are rendered
   // from lib/settings-catalog.ts; each shows a small animated depiction of
@@ -151,6 +152,13 @@
                     <p class="about-desc">A reader and editor for documents written in markdown, for people who'd rather not think about markdown.</p>
                   </div>
                   <button class="action" onclick={() => openModal({ kind: 'check-update' })}>Check for updates now</button>
+                </div>
+                <div class="about-row">
+                  <div>
+                    <div class="about-title">What's new in {WHATS_NEW_VERSION}</div>
+                    <p class="about-desc">Opening documents right where you're pointed, Go to…, Copy link to this spot, and line numbers on hover.</p>
+                  </div>
+                  <button class="action" onclick={() => openModal({ kind: 'whats-new' })}>Show me…</button>
                 </div>
                 <div class="about-row">
                   <div>

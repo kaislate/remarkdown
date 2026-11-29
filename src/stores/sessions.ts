@@ -17,6 +17,7 @@ import type { EditorState } from 'prosemirror-state';
 import type { Annotation } from '../lib/schema';
 import type { DocState } from './doc-types';
 import type { ModalState } from './modals';
+import type { Place } from '../lib/place';
 
 export interface EditConflict {
   path: string;
@@ -78,6 +79,9 @@ export interface DocSession {
   // file (malformed, too large, unreadable): the notice, shown when the tab first is (see tabs.ts
   // setActive) rather than over whatever the user has open.
   pendingSidecarNotice: Extract<ModalState, { kind: 'corrupt-sidecar' }> | null;
+  // Where to land once this tab's page is on screen (lib/place.ts): the
+  // lines it was opened at, or a link's section. Taken by the Viewer.
+  pendingPlace: Place | null;
 }
 
 let counter = 0;
@@ -120,6 +124,7 @@ export function createSession(): DocSession {
     sidecarRefused: false,
     lazyPath: null,
     pendingSidecarNotice: null,
+    pendingPlace: null,
   };
 }
 

@@ -55,15 +55,63 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
   return defaultFence(tokens, idx, options, env, self);
 };
 
-const fenceRe = /<pre><code class="language-([^"]+)">([\s\S]*?)<\/code><\/pre>/g;
+// Where each block came from in the file, for "open at a line", Go to…
+// and the rest of lib/source-lines.ts: `data-src="start-end"`, 1-based and
+// inclusive. Tokens the default renderer draws carry it as an attribute;
+// the ones with renderers of their own (code, diagrams, maths, callouts,
+// front matter) have it added to the end of the first tag they write.
+const STAMPED_TOKENS = new Set([
+  'paragraph_open', 'heading_open', 'bullet_list_open', 'ordered_list_open', 'list_item_open',
+  'blockquote_open', 'table_open', 'tr_open', 'hr',
+]);
+// Tokens drawn by renderers of their own; their lines are kept aside, as
+// an attribute on a fence would land on its <code> and in front of the
+// class the highlighter looks for.
+const OWN_RENDERERS = ['fence', 'blockquote_open', 'front_matter', 'math_block', 'math_block_eqno'];
+const ownSrc = new WeakMap<object, string>();
+
+md.core.ruler.push('source_lines', (state) => {
+  let lines: string[] | null = null;
+  for (const t of state.tokens) {
+    if (!t.map) continue;
+    const stamped = STAMPED_TOKENS.has(t.type);
+    if (!stamped && !OWN_RENDERERS.includes(t.type)) continue;
+    // markdown-it's range runs to the next block, so a list's takes in the
+    // blank line after it: end on the last line with something on it.
+    lines ??= state.src.split('\n');
+    const start = t.map[0] + 1;
+    let end = Math.max(start, t.map[1]);
+    while (end > start && !lines[end - 1]?.trim()) end -= 1;
+    const src = `${start}-${end}`;
+    if (stamped) t.attrSet('data-src', src);
+    else ownSrc.set(t, src);
+  }
+});
+
+for (const name of OWN_RENDERERS) {
+  const rule = md.renderer.rules[name];
+  if (!rule) continue;
+  md.renderer.rules[name] = (tokens, idx, options, env, self) => {
+    const out = rule(tokens, idx, options, env, self);
+    const src = tokens[idx].attrGet('data-src') ?? ownSrc.get(tokens[idx]);
+    const first = /^<([a-z][a-z0-9-]*)([^>]*)>/i.exec(out);
+    if (!src || !first || first[2].includes('data-src=')) return out;
+    const tagEnd = first[0].length - 1;
+    return `${out.slice(0, tagEnd)} data-src="${src}"${out.slice(tagEnd)}`;
+  };
+}
+
+// A code block's <pre> may carry its source lines (above); they're kept on
+// the highlighted <pre> that replaces it.
+const fenceRe = /<pre( data-src="\d+-\d+")?><code class="language-([^"]+)">([\s\S]*?)<\/code><\/pre>/g;
 
 async function highlightFences(html: string): Promise<string> {
-  if (!html.includes('<pre><code class="language-')) return html;
+  if (!/<pre(?: data-src="\d+-\d+")?><code class="language-/.test(html)) return html;
   // resolveLanguage handles case-folding, alias lookup, and unknown-lang
   // fallback to 'text' so the same matrix the editor uses applies here.
   // Only the grammars this document uses are loaded (see shiki-highlighter).
   const langs = new Set<string>();
-  for (const m of html.matchAll(fenceRe)) langs.add(resolveLanguage(m[1]));
+  for (const m of html.matchAll(fenceRe)) langs.add(resolveLanguage(m[2]));
   const first = !shikiStarted;
   if (first) {
     shikiStarted = true;
@@ -79,15 +127,16 @@ async function highlightFences(html: string): Promise<string> {
   }
   if (first) startupMark('shiki-ready');
   // Use the callback form so every match is replaced, even if two fences share identical text.
-  return html.replace(fenceRe, (_m, lang, body) => {
+  return html.replace(fenceRe, (_m, src: string | undefined, lang: string, body: string) => {
     const raw = decodeEntities(body);
     // Both colourings, dark by default; on light pages article.css swaps
     // in the light one (--shiki-light).
-    return highlighter.codeToHtml(raw, {
+    const out = highlighter.codeToHtml(raw, {
       lang: resolveLanguage(lang),
       themes: { dark: 'github-dark', light: 'github-light' },
       defaultColor: 'dark',
     });
+    return src ? out.replace(/^<pre([^>]*)>/, (_t, attrs: string) => `<pre${attrs}${src}>`) : out;
   });
 }
 

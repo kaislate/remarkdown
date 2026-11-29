@@ -249,6 +249,30 @@
     <rect x="12" y="16" width="56" height="3" rx="1.5" class="ln" /><rect x="12" y="24" width="50" height="3" rx="1.5" class="ln" /><rect x="12" y="32" width="54" height="3" rx="1.5" class="ln" /><rect x="12" y="40" width="46" height="3" rx="1.5" class="ln" />
     <rect x="76" y="14" width="26" height="14" rx="3" class="card slide1" /><rect x="76" y="34" width="26" height="14" rx="3" class="card slide2" />
 
+  {:else if name === 'open-at-line'}
+    <rect x="8" y="12" width="40" height="16" rx="5" class="badge" /><text x="28" y="23" text-anchor="middle" class="badgetext">a.md:42</text>
+    <path d="M30 32 q 8 14 22 10" class="stroke" /><path d="M48 39 l5 3 -5 3" class="stroke" />
+    <rect x="58" y="14" width="44" height="3" rx="1.5" class="ln" /><rect x="58" y="22" width="38" height="3" rx="1.5" class="ln" />
+    <rect x="56" y="34" width="48" height="10" rx="3" class="card" /><rect x="58" y="37.5" width="40" height="3" rx="1.5" class="ln ctx" />
+    <rect x="58" y="50" width="42" height="3" rx="1.5" class="ln" />
+
+  {:else if name === 'go-to'}
+    <rect x="22" y="9" width="68" height="15" rx="4" class="card" /><text x="28" y="19.5" class="srcline">40-55</text>
+    <rect x="22" y="32" width="64" height="3" rx="1.5" class="ln" />
+    <rect x="22" y="40" width="58" height="3" rx="1.5" class="ln ctx" /><rect x="22" y="48" width="62" height="3" rx="1.5" class="ln ctx" />
+    <rect x="22" y="56" width="44" height="3" rx="1.5" class="ln" />
+
+  {:else if name === 'copy-spot'}
+    <rect x="10" y="14" width="50" height="3" rx="1.5" class="ln" /><rect x="10" y="24" width="54" height="3" rx="1.5" class="ln ctx" /><rect x="10" y="32" width="46" height="3" rx="1.5" class="ln ctx" /><rect x="10" y="42" width="52" height="3" rx="1.5" class="ln" />
+    <rect x="58" y="22" width="46" height="26" rx="4" class="card" />
+    <rect x="62" y="27" width="34" height="3" rx="1.5" class="ln" /><rect x="62" y="34" width="38" height="5" rx="2" class="ln ctx" /><rect x="62" y="42" width="28" height="3" rx="1.5" class="ln" />
+    <rect x="56" y="54" width="48" height="12" rx="4" class="badge" /><text x="80" y="62.5" text-anchor="middle" class="badgetext">a.md:4-6</text>
+
+  {:else if name === 'source-lines'}
+    <rect x="40" y="16" width="56" height="3" rx="1.5" class="ln" /><rect x="40" y="24" width="50" height="3" rx="1.5" class="ln" />
+    <rect x="40" y="36" width="54" height="3" rx="1.5" class="ln ctx" /><rect x="40" y="44" width="44" height="3" rx="1.5" class="ln ctx" />
+    <text x="34" y="44" text-anchor="end" class="srcline">L5–6</text>
+
   {:else if name === 'shapes'}
     <path d="M56 18 C 72 16, 78 30, 74 40 C 70 52, 44 54, 38 42 C 33 31, 42 19, 58 20" class="stroke wobbly" />
     <ellipse cx="56" cy="35" rx="19" ry="17" class="stroke clean" />
@@ -304,6 +328,8 @@
   .logo { font: 700 16px var(--font-sans); fill: var(--fg-0); }
   .acc { fill: var(--accent); }
   .wm { font: 700 13px var(--font-sans); fill: var(--fg-1); letter-spacing: 1px; }
+  .srcline { font: 500 8px var(--font-mono); fill: var(--fg-2); }
+  .playing .srcline { animation: fadein 2.4s ease-in-out infinite; }
   .big { font: 600 16px var(--font-serif); fill: var(--fg-0); }
   .zoom { transform-origin: 56px 38px; transition: transform 0.3s ease; }
   .hello { font: 600 13px var(--font-serif); fill: var(--fg-0); }

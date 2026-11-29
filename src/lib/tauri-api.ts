@@ -136,16 +136,39 @@ export async function ensureWelcomeDoc(): Promise<string> {
 // launches (single instance); we drain the queue on startup and whenever Rust
 // emits 'open-requested'.
 
-export async function takePendingOpens(): Promise<string[]> {
+// A file to open and, if it was named with one (`notes.md:42`), the source
+// lines to land on: 1-based, inclusive (launch.rs split_place).
+export interface PendingOpen {
+  path: string;
+  line?: number;
+  endLine?: number;
+}
+
+const isLine = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 10_000_000;
+
+export async function takePendingOpens(): Promise<PendingOpen[]> {
+  let raw: unknown;
   try {
-    return await invoke<string[]>('take_pending_opens');
+    raw = await invoke<unknown>('take_pending_opens');
   } catch {
     return []; // non-Tauri host
   }
+  if (!Array.isArray(raw)) return [];
+  const out: PendingOpen[] = [];
+  for (const o of raw as Array<Partial<PendingOpen> | null>) {
+    if (!o || typeof o.path !== 'string') continue;
+    if (!isLine(o.line)) {
+      out.push({ path: o.path });
+      continue;
+    }
+    const end = isLine(o.endLine) ? Math.max(o.endLine, o.line) : o.line;
+    out.push({ path: o.path, line: o.line, endLine: end });
+  }
+  return out;
 }
 
-export async function openDocumentWindow(path: string): Promise<void> {
-  await invoke('open_document_window', { path });
+export async function openDocumentWindow(path: string, lines?: { start: number; end: number }): Promise<void> {
+  await invoke('open_document_window', lines ? { path, line: lines.start, endLine: lines.end } : { path });
 }
 
 export async function loadSessionJson(): Promise<string | null> {

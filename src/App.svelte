@@ -9,6 +9,7 @@
   import './styles/reader-mode.css';
   import './styles/ink-transition.css';
   import './styles/edit-mode.css';
+  import './styles/place.css';
   import './styles/tabs-layout.css';
   import Viewer from './components/Viewer.svelte';
   import LeftMarginTitle from './components/LeftMarginTitle.svelte';
@@ -23,6 +24,8 @@
   import CorruptSidecarModal from './components/CorruptSidecarModal.svelte';
   import EditConflictModal from './components/EditConflictModal.svelte';
   import Onboarding from './components/Onboarding.svelte';
+  import WhatsNew from './components/WhatsNew.svelte';
+  import { shouldShowWhatsNew } from './lib/whats-new';
   import ErrorBanner from './components/ErrorBanner.svelte';
   import Minimap from './components/Minimap.svelte';
   import Splash from './components/Splash.svelte';
@@ -41,6 +44,8 @@
   import AppContextMenu from './components/AppContextMenu.svelte';
   import { doc } from './stores/doc';
   import TocButton from './components/TocButton.svelte';
+  import GoToBox from './components/GoToBox.svelte';
+  import { goToOpen } from './stores/go-to';
   import NotesPanel from './components/NotesPanel.svelte';
   import WelcomeDismiss from './components/WelcomeDismiss.svelte';
   import ReattachBanner from './components/ReattachBanner.svelte';
@@ -186,6 +191,15 @@
     )) return;
     e.preventDefault();
     toggleEditMode();
+  }
+
+  // Ctrl+G: Go to… a line or a heading (GoToBox.svelte), while reading.
+  // Not in edit mode: the editor's page isn't the one lines are counted on.
+  function onGoToKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'g') return;
+    if (get(editMode) || get(activeModal) || !get(doc)) return;
+    e.preventDefault();
+    goToOpen.set(true);
   }
 
   // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo annotation changes —
@@ -370,6 +384,7 @@
     window.addEventListener('keydown', onReattachEsc);
     window.addEventListener('keydown', onTutorialKey);
     window.addEventListener('keydown', onEditModeKey);
+    window.addEventListener('keydown', onGoToKey);
 
     // Recents before any open records one; reading progress before a
     // document loads, so it opens where the user left off.
@@ -401,7 +416,11 @@
     const restoring = !presetPath && s.openMode === 'tabs' && s.reopenTabsOnLaunch;
     startupMark('app-init-ready');
     if (presetPath) {
-      await openPaths([presetPath]);
+      // …and the lines to land on, if it was opened at some (launch.rs).
+      const at = (window as unknown as { __RMD_OPEN_AT__?: { line?: unknown; endLine?: unknown } }).__RMD_OPEN_AT__;
+      const line = typeof at?.line === 'number' && Number.isInteger(at.line) && at.line > 0 ? at.line : null;
+      const end = typeof at?.endLine === 'number' && Number.isInteger(at.endLine) && at.endLine >= (line ?? 0) ? at.endLine : line;
+      await openPaths([presetPath], line ? { places: new Map([[presetPath, { kind: 'lines', start: line, end: end ?? line }]]) } : {});
     } else {
       if (restoring) {
         startupMark('session-restore-start');
@@ -439,6 +458,10 @@
       // storage, not settings) goes back to shown too.
       minimapShown.set(true);
       openModal({ kind: 'onboarding' });
+    } else if (!presetPath && shouldShowWhatsNew(get(settings)) && !get(activeModal)) {
+      // Updated to a version with something to show (lib/whats-new.ts):
+      // once, in the main window, over whatever document opened.
+      openModal({ kind: 'whats-new' });
     }
 
     startupMark('startup-opens-done');
@@ -482,6 +505,7 @@
       window.removeEventListener('keydown', onReattachEsc);
       window.removeEventListener('keydown', onTutorialKey);
       window.removeEventListener('keydown', onEditModeKey);
+      window.removeEventListener('keydown', onGoToKey);
     }
   });
 </script>
@@ -509,6 +533,7 @@
 {/if}
 <EditModeToggle />
 <TocButton />
+<GoToBox />
 <InkLayer />
 <AppContextMenu />
 <NotesPanel />
@@ -520,6 +545,7 @@
 <CorruptSidecarModal />
 <EditConflictModal />
 <Onboarding />
+<WhatsNew />
 <ErrorBanner />
 <Toasts />
 {#if import.meta.env.MODE !== 'e2e' && $settings.splashEnabled}

@@ -163,6 +163,12 @@ export const OPTIONS: OptionDef[] = [
     control: { type: 'switch', key: 'openInFocusMode' },
     keywords: 'focus distraction free fullscreen',
   },
+  {
+    id: 'setting-source-lines', section: 'reading', title: 'Show line numbers on hover', depiction: 'source-lines',
+    description: "Point at a paragraph to see which lines of the file it is — handy when another app or an assistant mentions “line 42”.",
+    control: { type: 'switch', key: 'showSourceLines' },
+    keywords: 'line numbers gutter source lines reference go to',
+  },
 
   // Tabs & files
   {

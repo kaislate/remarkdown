@@ -29,6 +29,8 @@ import { takePendingOpens, openDocumentWindow, openFileDialog } from '../../src/
 import { recordRecent } from '../../src/stores/recent';
 import { sessions, activeSession } from '../../src/stores/sessions';
 import { updateSettings, resetSettings } from '../../src/stores/settings';
+import { placeRequests } from '../../src/lib/place';
+import { loadIntoSession } from '../../src/stores/doc';
 
 const paths = () => get(sessions).map((s) => get(s.doc)?.path ?? null);
 const activePath = () => get(get(activeSession).doc)?.path ?? null;
@@ -95,9 +97,43 @@ describe('openPaths', () => {
   });
 
   it('drainPendingOpens opens whatever the launch queue holds', async () => {
-    vi.mocked(takePendingOpens).mockResolvedValueOnce(['/launched.md']);
+    vi.mocked(takePendingOpens).mockResolvedValueOnce([{ path: '/launched.md' }]);
     expect(await drainPendingOpens()).toBe(1);
     expect(activePath()).toBe('/launched.md');
+  });
+
+  it('a file launched with a line keeps that line for its tab', async () => {
+    const before = get(placeRequests);
+    vi.mocked(takePendingOpens).mockResolvedValueOnce([{ path: '/a.md', line: 4, endLine: 9 }, { path: '/b.md' }]);
+    await drainPendingOpens();
+    const tab = (p: string) => get(sessions).find((s) => get(s.doc)?.path === p)!;
+    expect(tab('/a.md').pendingPlace).toEqual({ kind: 'lines', start: 4, end: 9 });
+    expect(tab('/b.md').pendingPlace).toBeNull();
+    expect(get(placeRequests)).toBeGreaterThan(before);
+  });
+
+  it('a file already open is given the new place too', async () => {
+    await openPaths(['/a.md', '/b.md']);
+    await openPaths(['/a.md'], { places: new Map([['/a.md', { kind: 'lines', start: 2, end: 2 }]]) });
+    expect(activePath()).toBe('/a.md');
+    expect(get(activeSession).pendingPlace).toEqual({ kind: 'lines', start: 2, end: 2 });
+  });
+
+  it('a place the page already went to while the file was loading is not gone to again', async () => {
+    vi.mocked(loadIntoSession).mockImplementationOnce(async (session, path) => {
+      session.doc.set({ path, dir: '/', sha256: path, bytes: 1, markdown: '', html: '', plaintext: '', blocks: [], sidecarRaw: null } as never);
+      session.pendingPlace = null; // the Viewer took it before the load returned
+      return true;
+    });
+    await openPaths(['/slow.md'], { places: new Map([['/slow.md', { kind: 'lines', start: 9, end: 9 }]]) });
+    expect(get(activeSession).pendingPlace).toBeNull();
+  });
+
+  it('a new window is told the lines', async () => {
+    updateSettings({ openMode: 'windows' });
+    await openPaths(['/a.md']);
+    await openPaths(['/b.md'], { places: new Map([['/b.md', { kind: 'lines', start: 3, end: 5 }]]) });
+    expect(openDocumentWindow).toHaveBeenCalledWith('/b.md', { start: 3, end: 5 });
   });
 
   it('openViaDialog opens the chosen file and ignores a cancel', async () => {

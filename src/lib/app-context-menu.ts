@@ -1,13 +1,16 @@
 // The app's own right-click menu (AppContextMenu.svelte). The browser's
 // menu never shows; what the app offers depends on where the click was:
 //
-//   reader mode    copy (with a selection), leave reader mode
+//   reader mode    copy (with a selection), copy link to this spot,
+//                  leave reader mode
 //   text field     cut / copy / paste / select all
 //   the editor     cut / copy / paste / select all, done editing
 //   a link         copy link address (go to section, for links inside)
-//   selected text  copy, highlight, add a re.mark, select all
-//   the page       undo / redo (annotations), edit, reader mode, show in
-//                  folder, copy path, select all
+//   selected text  copy, copy link to this spot, highlight, add a re.mark,
+//                  select all
+//   the page       undo / redo (annotations), edit, reader mode, go to…,
+//                  show in folder, copy path, copy link to this spot,
+//                  select all
 //   anything else  (buttons, panels) nothing
 //
 // Menus that belong to a particular thing — a highlight, a drawing, a tab,
@@ -30,6 +33,13 @@ export interface ClickContext {
   // Annotation changes that can be undone / redone.
   canUndo?: boolean;
   canRedo?: boolean;
+  // The tab is in edit mode (a click in the margin around the editor still
+  // counts as the page).
+  editMode?: boolean;
+  // Where the click (or the selection) is in the file, as tools write it:
+  // `C:\docs.md:4-6` (lib/source-lines.ts formatSpot). Absent off the
+  // page's text and while editing.
+  spot?: string;
 }
 
 export interface MenuActions {
@@ -48,6 +58,8 @@ export interface MenuActions {
   copyPath: (path: string) => void;
   undo: () => void;
   redo: () => void;
+  copySpot: (spot: string) => void;
+  goTo: () => void;
 }
 
 // What a click on `target` is about.
@@ -94,9 +106,14 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   if (ctx.kind === 'field') return textEditing(!ctx.readOnly);
   if (ctx.kind === 'chrome') return null;
 
+  const spot = ctx.spot;
+  const copySpot: ContextMenuEntry[] = spot ? [{ label: 'Copy link to this spot', onSelect: () => a.copySpot(spot) }] : [];
+
   if (ctx.readerMode) {
     const items: ContextMenuEntry[] = [];
-    if (ctx.hasSelection) items.push({ label: 'Copy', hint: formatShortcut('Ctrl+C'), onSelect: a.copy }, sep);
+    if (ctx.hasSelection) items.push({ label: 'Copy', hint: formatShortcut('Ctrl+C'), onSelect: a.copy });
+    items.push(...copySpot);
+    if (items.length) items.push(sep);
     items.push({ label: 'Leave reader mode', hint: 'Esc', onSelect: a.leaveReader });
     return items;
   }
@@ -118,6 +135,7 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   if (ctx.hasSelection) {
     return [
       { label: 'Copy', hint: formatShortcut('Ctrl+C'), onSelect: a.copy },
+      ...copySpot,
       sep,
       { label: 'Highlight', onSelect: a.highlight },
       { label: 'Add a re.mark', onSelect: a.addNote },
@@ -135,7 +153,14 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   );
   if (ctx.path) {
     const path = ctx.path;
-    items.push(sep, { label: 'Show in folder', onSelect: () => a.showInFolder(path) }, { label: 'Copy file path', onSelect: () => a.copyPath(path) });
+    // Not while editing: the editor isn't the page the lines are counted on.
+    if (!ctx.editMode) items.push({ label: 'Go to…', hint: formatShortcut('Ctrl+G'), onSelect: a.goTo });
+    items.push(
+      sep,
+      { label: 'Show in folder', onSelect: () => a.showInFolder(path) },
+      { label: 'Copy file path', onSelect: () => a.copyPath(path) },
+      ...copySpot,
+    );
   }
   items.push(sep, { label: 'Select all', hint: formatShortcut('Ctrl+A'), onSelect: a.selectAll });
   return items;
