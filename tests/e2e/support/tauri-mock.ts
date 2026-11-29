@@ -111,9 +111,11 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
       return;
     }
     case 'take_pending_opens': {
-      const queued = (window as any).__E2E_PENDING_OPENS__ ?? [];
+      // As launch.rs sends them: { path, line?, endLine? }. Specs may
+      // queue a bare path for a file opened without a place.
+      const queued: Array<string | { path: string; line?: number; endLine?: number }> = (window as any).__E2E_PENDING_OPENS__ ?? [];
       (window as any).__E2E_PENDING_OPENS__ = [];
-      return queued;
+      return queued.map((o) => (typeof o === 'string' ? { path: o } : o));
     }
     case 'open_document_window': {
       const opened = (window as any).__E2E_WINDOWS__ ?? [];
@@ -190,7 +192,7 @@ export function convertFileSrc(path: string): string {
 (window as any).__E2E_SET_DIALOG_PATH__ = (path: string | null) => {
   (window as any).__E2E_DIALOG_PATH__ = path;
 };
-(window as any).__E2E_QUEUE_OPENS__ = (paths: string[]) => {
+(window as any).__E2E_QUEUE_OPENS__ = (paths: Array<string | { path: string; line?: number; endLine?: number }>) => {
   (window as any).__E2E_PENDING_OPENS__ = [...((window as any).__E2E_PENDING_OPENS__ ?? []), ...paths];
 };
 (window as any).__E2E_CLEAR_ALL__ = () => {
