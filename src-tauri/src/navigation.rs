@@ -58,13 +58,31 @@ fn only_while_developing(dev_url: Option<Url>) -> Option<Url> {
     dev_url.filter(|_| tauri::is_dev())
 }
 
+/// What WebView2 (Windows) starts with. A document can show a picture from
+/// any http(s) host, and WebView2 logs in to the Local Intranet's servers
+/// with the user's Windows account by itself: a dotless host such as
+/// http://fileserver/x.png gets an NTLM/Negotiate token without a prompt,
+/// which whoever runs that server can crack or relay. So:
+///  - `--auth-server-allowlist=_`: log in by itself only to the servers on
+///    this list, which names none (`_` is no host);
+///  - `--auth-schemes=basic,digest`: never use NTLM or Negotiate at all,
+///    even for a server that asks.
+/// The pictures still load from servers that don't ask for a login.
+/// Passing arguments replaces wry's own, so they're repeated first. Every
+/// window must start with the same arguments (WebView2 refuses a second
+/// set in the same data folder), which lock_to_app makes sure of.
+pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --auth-server-allowlist=_ --auth-schemes=basic,digest";
+
 /// `builder`, refusing any top-level navigation away from the app and any
 /// new window the page asks for (target=_blank, a shift/ctrl/middle click,
-/// window.open). Every window the app makes goes through here.
+/// window.open), and, on Windows, never logging in to a server by itself
+/// (WEBVIEW2_ARGS). Every window the app makes goes through here.
 pub fn lock_to_app<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
     dev_url: Option<Url>,
 ) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(WEBVIEW2_ARGS);
     builder
         .on_navigation(move |url| is_app_url(url, dev_url.as_ref()))
         // wry already refuses these when no handler is set; saying so here
@@ -75,6 +93,21 @@ pub fn lock_to_app<'a, R: Runtime, M: Manager<R>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A picture from http://fileserver/x.png (any dotless host, which
+    // Windows counts as the Local Intranet) made WebView2 log in to it with
+    // the user's Windows account on its own: NTLM, which a hostile server
+    // on the network can crack or relay. WebView2 must never do that.
+    #[test]
+    fn webview2_never_logs_in_to_a_server_by_itself() {
+        let args: Vec<&str> = WEBVIEW2_ARGS.split_whitespace().collect();
+        // Automatic logins only for servers on this list, which names none.
+        assert!(args.contains(&"--auth-server-allowlist=_"));
+        // And no Windows-account schemes at all, even when asked.
+        assert!(args.contains(&"--auth-schemes=basic,digest"));
+        // Passing arguments replaces wry's own, so they're kept here.
+        assert!(args.contains(&"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"));
+    }
 
     fn url(s: &str) -> Url {
         Url::parse(s).unwrap()
