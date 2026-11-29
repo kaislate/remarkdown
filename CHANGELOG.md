@@ -45,6 +45,7 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 - **Double-clicked documents open faster**, most of all when many saved tabs reopen: with 30 saved tabs, from about 1.5 s to about 0.7 s on Windows. Big documents type, save and colour their code faster in edit mode, and the reader scrolls and draws with less work.
 - **Security fixes from an October audit.** A document you open (or a diagram, picture or annotations file next to it) can no longer take over the window, reach files or network shares, or freeze the app. The app now has a Content Security Policy.
+- **No picture can get your Windows login.** On Windows, a picture from a server on your network (such as `http://fileserver/x.png`) could make remarkdown answer that server's login request with your Windows account, without asking. remarkdown now never signs in to a server by itself. Pictures from servers that don't ask for a login still load.
 - **A link to a `.mkd`, `.mdown`, `.mkdn` or `.mdwn` file** now opens it.
 - **A picture written as `//host/x.png`** no longer loads. It's a path to another computer's share on Mac and Linux.
 
