@@ -13,6 +13,7 @@
   import { settings, updateSettings } from '../stores/settings';
   import type { Settings } from '../lib/settings-schema';
   import { PROFILES, type Profile } from '../lib/profiles';
+  import { WHATS_NEW_VERSION } from '../lib/whats-new';
   import { OPTIONS } from '../lib/settings-catalog';
   import OptionCard from './settings/OptionCard.svelte';
   import ReaderStylePreview from './settings/ReaderStylePreview.svelte';
@@ -76,7 +77,8 @@
   function finish(apply: boolean) {
     const chose = apply || step === 'customize';
     if (apply) updateSettings(picks());
-    updateSettings({ onboardingCompleted: true });
+    // A new install has nothing to catch up on (lib/whats-new.ts).
+    updateSettings({ onboardingCompleted: true, whatsNewSeen: WHATS_NEW_VERSION });
     before = null;
     // A layout that reads in reader mode goes straight into it: the
     // dialog and the page dry away, slowly, into the reading page.

@@ -12,3 +12,12 @@ it('every setting has a picture with something in it', () => {
     unmount();
   }
 });
+
+it("every What's new page has a picture with something in it", async () => {
+  const { WHATS_NEW_PAGES } = await import('../../src/lib/whats-new');
+  for (const { depiction: name } of WHATS_NEW_PAGES) {
+    const { container, unmount } = render(Depiction, { name });
+    expect(container.querySelectorAll('svg > :not(.ground)').length, name).toBeGreaterThan(0);
+    unmount();
+  }
+});

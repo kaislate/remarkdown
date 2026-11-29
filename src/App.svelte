@@ -24,6 +24,8 @@
   import CorruptSidecarModal from './components/CorruptSidecarModal.svelte';
   import EditConflictModal from './components/EditConflictModal.svelte';
   import Onboarding from './components/Onboarding.svelte';
+  import WhatsNew from './components/WhatsNew.svelte';
+  import { shouldShowWhatsNew } from './lib/whats-new';
   import ErrorBanner from './components/ErrorBanner.svelte';
   import Minimap from './components/Minimap.svelte';
   import Splash from './components/Splash.svelte';
@@ -456,6 +458,10 @@
       // storage, not settings) goes back to shown too.
       minimapShown.set(true);
       openModal({ kind: 'onboarding' });
+    } else if (!presetPath && shouldShowWhatsNew(get(settings)) && !get(activeModal)) {
+      // Updated to a version with something to show (lib/whats-new.ts):
+      // once, in the main window, over whatever document opened.
+      openModal({ kind: 'whats-new' });
     }
 
     startupMark('startup-opens-done');
@@ -539,6 +545,7 @@
 <CorruptSidecarModal />
 <EditConflictModal />
 <Onboarding />
+<WhatsNew />
 <ErrorBanner />
 <Toasts />
 {#if import.meta.env.MODE !== 'e2e' && $settings.splashEnabled}

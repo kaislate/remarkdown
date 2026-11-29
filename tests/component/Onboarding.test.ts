@@ -8,6 +8,7 @@ vi.mock('../../src/lib/tauri-api', () => ({
   windowLabel: vi.fn(() => 'main'),
 }));
 
+import { WHATS_NEW_VERSION } from '../../src/lib/whats-new';
 import Onboarding from '../../src/components/Onboarding.svelte';
 import { PROFILES } from '../../src/lib/profiles';
 import { OPTIONS } from '../../src/lib/settings-catalog';
@@ -65,6 +66,12 @@ describe('Onboarding', () => {
     for (const [k, v] of Object.entries(profile('writer').settings)) expect(s[k as keyof typeof s], k).toEqual(v);
     expect(s.onboardingCompleted).toBe(true);
     expect(get(activeModal)).toBeNull();
+  });
+
+  it('a new install has nothing to catch up on: this version counts as seen', async () => {
+    show();
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(get(settings).whatsNewSeen).toBe(WHATS_NEW_VERSION);
   });
 
   it('Customize shows that profile\'s options, already set, to adjust before finishing', async () => {

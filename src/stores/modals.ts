@@ -11,7 +11,8 @@ export type ModalState =
   | { kind: 'confirm-clear-annots' }
   | { kind: 'check-update' }
   | { kind: 'edit-conflict'; sessionId: string }
-  | { kind: 'onboarding' };
+  | { kind: 'onboarding' }
+  | { kind: 'whats-new' };
 
 export const activeModal = writable<ModalState>(null);
 
