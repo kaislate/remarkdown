@@ -1,6 +1,6 @@
 import { test, expect } from './support/test';
 
-// Updating to 0.9.1: people who already use remarkdown get a short walk
+// Updating to 0.9.2: people who already use remarkdown get a short walk
 // through what's new, once. A new install gets the first-run setup instead.
 
 const TITLE = /What's new in remarkdown/;
@@ -16,14 +16,13 @@ test('someone updating sees what is new, once', async ({ page }) => {
   await page.goto('/');
   const dialog = page.getByRole('dialog', { name: TITLE });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Open right where you’re pointed');
-  for (let i = 0; i < 3; i++) await dialog.getByRole('button', { name: 'Next' }).click();
-  await dialog.getByRole('switch', { name: 'Show line numbers on hover' }).click();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Opens sooner');
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Tabs you are not using go to sleep');
   await dialog.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rmd-settings') ?? '{}'))).toMatchObject({
-    whatsNewSeen: '0.9.1',
-    showSourceLines: true,
+    whatsNewSeen: '0.9.2',
   });
   await page.reload();
   await page.waitForTimeout(500);
