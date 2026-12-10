@@ -13,27 +13,25 @@
 
 </div>
 
-![Status: 0.9.1](https://img.shields.io/badge/status-0.9.1-2ea44f)
+![Status: 0.9.2](https://img.shields.io/badge/status-0.9.2-2ea44f)
 ![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0078D4)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri)
 ![Built with Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte)
-![License: TBD](https://img.shields.io/badge/license-TBD-lightgrey)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 ---
 
-## 🎉 New in 0.9.1: find your place, on Windows, Mac and Linux
+## 🎉 New in 0.9.2: faster and lighter
 
-- **🧭 Open right where you're pointed.** When an assistant, a terminal or another app points at a line, such as `notes.md:42`, remarkdown opens the document right there and lights the spot up for a moment. `notes.md:40-55`, `notes.md:42:7` and `notes.md#L42` work too.
-- **🔗 Links land on their section.** A link to `other.md#setup` opens the other document at its "Setup" heading. `#setup` does the same within a page.
-- **🎯 Go to… (`Ctrl+G`).** Type a line, a range like `40-55`, or a few letters of a heading.
-- **📋 Copy link to this spot.** Right-click a paragraph, or some selected text, to copy `notes.md:42-48`, ready to paste to an assistant or a colleague.
-- **🔢 Line numbers, only when you want them.** Turn on **Settings → Reading → Show line numbers on hover** and the file's lines appear faintly beside the paragraph you point at. There's no gutter: the page stays a page.
-- **🍎🐧 Mac and Linux**, a `.dmg`, an AppImage and an rpm, alongside Windows.
-- **⚡ Faster opening** of documents you double-click, and a round of **🔒 security fixes** from an October audit.
+- **⚡ Opens sooner.** The window appears when it's ready, with no white flash, the splash leaves once your document is on screen, and a document you double-click is read while the settings load.
+- **📦 Fetches less at startup.** Maths and code colouring load only when a document has any: most documents never fetch them.
+- **🪶 Tabs you aren't using go to sleep.** Past a handful of loaded documents, the least recently used ones let go of their page, annotations and file watcher, and are read again when you switch to them.
+- **🧈 Smoother scrolling**, saves that never stall the window, and updated dependencies.
+- **📜 MIT licensed.**
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
-**[Everything in 0.9.1, and every earlier release →](CHANGELOG.md)**
+**[Everything in 0.9.2, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -256,7 +254,7 @@ The file is git-friendly and human-editable, and rich enough for an LLM to under
 
 ### Prerequisites
 
-- **Node.js 20+**
+- **Node.js 20.19+** (or 22.12+)
 - **Rust** (stable toolchain)
 - Tauri 2 platform prerequisites: https://v2.tauri.app/start/prerequisites/
 
@@ -284,6 +282,8 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
+- **0.9.2**:
+  - Faster startup and scrolling, maths and code colouring fetched on demand, sleeping tabs, and the MIT license.
 - **0.9.1**:
   - Open a document at a line (`notes.md:42`), Go to…, Copy link to this spot, and line numbers on hover.
   - Links to another document's section land on it.
@@ -323,7 +323,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the details of every release.
 ## 🧪 Testing
 
 ```bash
-npm test                     # 2,300+ Vitest unit and component tests
+npm test                     # 3,400+ Vitest unit and component tests
 npm run check                # svelte-check
 npm run test:e2e             # 160+ Playwright end-to-end tests
 cd src-tauri && cargo test   # Rust tests
@@ -386,7 +386,8 @@ remarkdown is a personal project for now. If you find a bug or want a feature, p
 
 ## 📜 License
 
-TBD. A license will be chosen before a stable `v1.0` tag ships.
+[MIT](LICENSE) © remarkdown contributors. Use it, fork it, ship it; keep the
+notice.
 
 ---
 

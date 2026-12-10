@@ -1,7 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import taskLists from 'markdown-it-task-lists';
-import katex from '@vscode/markdown-it-katex';
 import subPlugin from 'markdown-it-sub';
 import supPlugin from 'markdown-it-sup';
 import { calloutsPlugin } from './markdown-it-callouts';
@@ -14,7 +13,6 @@ import { startupMark } from './startup-trace';
 
 export interface RenderResult {
   html: string;
-  plaintext: string;
   blocks: string[]; // e.g., ["h:1", "p:2", "ul:3"]
 }
 
@@ -28,7 +26,6 @@ const md = new MarkdownIt({
 })
   .use(footnote)
   .use(taskLists, { enabled: true, label: false })
-  .use(katex.default ?? katex)
   .use(subPlugin)
   .use(supPlugin)
   .use(calloutsPlugin)
@@ -110,8 +107,15 @@ async function highlightFences(html: string): Promise<string> {
   // resolveLanguage handles case-folding, alias lookup, and unknown-lang
   // fallback to 'text' so the same matrix the editor uses applies here.
   // Only the grammars this document uses are loaded (see shiki-highlighter).
+  // A fence that holds other fences (a markdown block with ```js in it) is
+  // the one case where the nested code's grammars are wanted too.
   const langs = new Set<string>();
-  for (const m of html.matchAll(fenceRe)) langs.add(resolveLanguage(m[2]));
+  const nested = new Set<string>();
+  for (const m of html.matchAll(fenceRe)) {
+    const lang = resolveLanguage(m[2]);
+    langs.add(lang);
+    if (/(^|\n)\s*(?:`{3,}|~{3,})/.test(m[3])) nested.add(lang);
+  }
   const first = !shikiStarted;
   if (first) {
     shikiStarted = true;
@@ -119,7 +123,7 @@ async function highlightFences(html: string): Promise<string> {
   }
   let highlighter: Awaited<ReturnType<typeof ensureLanguages>>;
   try {
-    highlighter = await ensureLanguages(langs);
+    highlighter = await ensureLanguages(langs, { loadAllFor: nested });
   } catch {
     // No highlighter could start (or a grammar couldn't load): the code
     // reads fine plain.
@@ -181,11 +185,6 @@ function tagTopLevelBlocks(html: string): { html: string; blocks: string[] } {
   return { html: root.innerHTML, blocks };
 }
 
-function extractPlaintext(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
-}
-
 export interface RenderOptions {
   baseDir?: string;
   toAssetUrl?: (absolutePath: string) => string;
@@ -197,16 +196,65 @@ function rewriteImageSrcs(html: string, opts: RenderOptions): string {
   const { baseDir, toAssetUrl } = opts;
   const toAsset = baseDir ? toAssetUrl : undefined;
   // markdown-it encodes a backslash as %5C; resolveImageSrc decodes it.
-  return html.replace(/<img([^>]*?)src="([^"]+)"([^>]*)>/g, (_m, pre, src, post) =>
-    `<img${pre}src="${resolveImageSrc(src, baseDir, toAsset)}"${post}>`,
-  );
+  // Pictures off screen are not worth decoding before the page shows:
+  // loading="lazy" asks for them as they come near (unless written already).
+  return html.replace(/<img([^>]*?)src="([^"]+)"([^>]*)>/g, (_m, pre, src, post) => {
+    const attrs = `${pre}${post}`;
+    const extra =
+      (attrs.includes('loading=') ? '' : ' loading="lazy"') +
+      (attrs.includes('decoding=') ? '' : ' decoding="async"');
+    return `<img${pre}src="${resolveImageSrc(src, baseDir, toAsset)}"${post}${extra}>`;
+  });
+}
+
+// KaTeX is the biggest thing the reader can draw (about a third of the entry
+// chunk) and most documents have no maths: it is fetched, with its CSS, the
+// first time one does.
+// $…$, $$…$$, \(…\), \[…\], and the \begin{env} blocks the plugin also draws.
+const looksLikeMath = /(\$\$)|(\$[^$\n]+\$)|(\\\()|(\\\[)|(\\begin\s*\{)/;
+let katexReady: Promise<void> | null = null;
+let katexRegistered = false;
+
+// The bundler's CommonJS interop may put the plugin on the namespace, on its
+// default, or on the default's default (the e2e build did the last).
+function katexPlugin(mod: unknown): ((md: MarkdownIt) => void) | null {
+  let m = mod as { default?: unknown } | ((md: MarkdownIt) => void) | undefined;
+  for (let i = 0; i < 3 && m && typeof m !== 'function'; i++) {
+    m = (m as { default?: unknown }).default as typeof m;
+  }
+  return typeof m === 'function' ? (m as (md: MarkdownIt) => void) : null;
+}
+
+async function startKatex(): Promise<void> {
+  const plugin = import('@vscode/markdown-it-katex').then((mod) => {
+    if (katexRegistered) return;
+    const use = katexPlugin(mod);
+    if (!use) throw new Error('the maths plugin did not load');
+    md.use(use);
+    katexRegistered = true;
+  });
+  // Apart from the plugin: a stylesheet that fails must not take the maths
+  // with it (it would draw, unstyled).
+  const css = import('katex/dist/katex.min.css').catch(() => {});
+  await Promise.all([plugin, css]);
+}
+
+function loadKatex(): Promise<void> {
+  katexReady ??= startKatex().catch((err) => {
+    katexReady = null; // try again next time
+    throw err;
+  });
+  return katexReady;
 }
 
 export async function render(markdown: string, options: RenderOptions = {}): Promise<RenderResult> {
+  // Maths that can't load is left as written, like code that can't colour.
+  if (looksLikeMath.test(markdown)) {
+    await loadKatex().catch((e) => console.warn('[remarkdown] maths could not be loaded:', e));
+  }
   const rawHtml = md.render(markdown);
   const highlightedHtml = await highlightFences(rawHtml);
   const withImages = rewriteImageSrcs(highlightedHtml, options);
   const { html, blocks } = tagTopLevelBlocks(withImages);
-  const plaintext = extractPlaintext(html);
-  return { html, plaintext, blocks };
+  return { html, blocks };
 }

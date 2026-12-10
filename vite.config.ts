@@ -18,7 +18,8 @@ export default defineConfig(({ mode }) => ({
   envPrefix: 'VITE_',
   build: {
     target: 'es2022',
-    minify: 'esbuild',
+    // Vite 8's own minifier (Oxc); 'esbuild' would need esbuild installed.
+    minify: 'oxc',
     // Kept for the e2e build. The release build leaves them out: Tauri
     // embeds every file in dist/ in the executable, and the page never
     // asks for a map, so they only made each download bigger.

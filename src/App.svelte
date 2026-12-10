@@ -61,7 +61,7 @@
   } from './stores/session-persist';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { welcomeDocPath } from './stores/welcome';
-  import { ensureWelcomeDoc, onOpenRequested } from './lib/tauri-api';
+  import { ensureWelcomeDoc, onOpenRequested, prefetchDocument } from './lib/tauri-api';
   import { finishStartupTrace, startupMark } from './lib/startup-trace';
   import { check as checkForUpdate } from '@tauri-apps/plugin-updater';
   import { addToast } from './stores/toasts';
@@ -83,6 +83,7 @@
   import { toggleTutorial } from './stores/tutorial';
   import { editMode, toggleEditMode } from './stores/edit-mode';
   import { loadEditor } from './lib/editor-loader';
+  import { installTabEviction } from './stores/tab-eviction';
   import type { Tool } from './lib/schema';
   import { get } from 'svelte/store';
 
@@ -97,6 +98,7 @@
   let disposeCloseRequested: (() => void) | null = null;
   let disposeBlurFlush: (() => void) | null = null;
   let disposeSessionAutosave: (() => void) | null = null;
+  let disposeTabEviction: (() => void) | null = null;
 
   // Sync the CSS variable on every zoom change so the root font-size scales
   // and all rem-based article styles (incl. the minimap clone) follow.
@@ -332,6 +334,11 @@
 
   onMount(async () => {
     startupMark('app-init-start');
+    // The file we were launched with (new window per file: __RMD_OPEN__,
+    // launch.rs) is read while settings and the rest of startup load:
+    // nothing before the render stage needs them.
+    const presetPath = (window as unknown as { __RMD_OPEN__?: string }).__RMD_OPEN__;
+    if (presetPath) prefetchDocument(presetPath);
     // Everything startup asks the backend for is independent, so it's all
     // asked at once (settings, recents and reading progress were already
     // started by main.ts) rather than one round trip after another.
@@ -412,7 +419,6 @@
     //   3. Otherwise, outside tabs mode, openLastOnStartup reopens the most
     //      recent file.
     //   4. Otherwise, leave the empty state visible.
-    const presetPath = (window as unknown as { __RMD_OPEN__?: string }).__RMD_OPEN__;
     const restoring = !presetPath && s.openMode === 'tabs' && s.reopenTabsOnLaunch;
     startupMark('app-init-ready');
     if (presetPath) {
@@ -476,6 +482,9 @@
     // Remember open tabs for next launch (main window, tabs mode). Installed
     // after the startup opens so restoring doesn't trigger a rewrite storm.
     disposeSessionAutosave = installSessionAutosave();
+    // Past a handful of loaded tabs, the least recently used go back to lazy
+    // (stores/tab-eviction.ts). Also only after the startup opens.
+    disposeTabEviction = installTabEviction();
 
     // Silent background check for app updates. We deliberately don't
     // await this — the rest of app start happens in parallel — and
@@ -493,6 +502,7 @@
     disposeCloseRequested?.();
     disposeBlurFlush?.();
     disposeSessionAutosave?.();
+    disposeTabEviction?.();
     unsubZoom();
     unsubTool();
     unsubTheme();
@@ -549,7 +559,7 @@
 <ErrorBanner />
 <Toasts />
 {#if import.meta.env.MODE !== 'e2e' && $settings.splashEnabled}
-  <Splash />
+  <Splash ready={$doc !== null} />
 {/if}
 
 {#if pulse > 0}

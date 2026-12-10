@@ -21,11 +21,30 @@ export type { DocState } from './doc-types';
 // see sessions.ts.
 export const doc = activeProxy((s) => s.doc);
 
+// Which watcher set-up is the current one for a tab: a set-up that finishes
+// after a newer one started (or after the tab paused or closed) is dropped.
+const watcherSeq = new WeakMap<DocSession, number>();
+
+function startWatcher(session: DocSession, path: string): void {
+  const seq = (watcherSeq.get(session) ?? 0) + 1;
+  watcherSeq.set(session, seq);
+  // Not awaited: the watcher takes an IPC round trip, and nothing the user
+  // sees waits for it.
+  void startupTimed('watcher', () => installFileWatcher(path, () => onFileChanged(session)))
+    .then(async (dispose) => {
+      if (session.closed || session.watcherPaused || watcherSeq.get(session) !== seq) await dispose();
+      else session.disposeWatcher = dispose;
+    })
+    .catch((e) => console.error('[remarkdown] could not watch the file:', e));
+}
+
 // Edit mode pauses a tab's watcher so autosave writes don't bounce back as
 // "file changed on disk" reloads. Pass the tab explicitly from async code:
 // by the time a reload resolves, the active tab may be a different one.
 export async function pauseFileWatcher(session: DocSession = get(activeSession)): Promise<void> {
   session.watcherPaused = true;
+  // A set-up still in flight is dropped when it finishes (startWatcher).
+  watcherSeq.set(session, (watcherSeq.get(session) ?? 0) + 1);
   if (session.disposeWatcher) {
     await session.disposeWatcher();
     session.disposeWatcher = null;
@@ -36,7 +55,7 @@ export async function resumeFileWatcher(session: DocSession = get(activeSession)
   session.watcherPaused = false;
   const path = get(session.doc)?.path;
   if (!path || session.disposeWatcher) return;
-  session.disposeWatcher = await installFileWatcher(path, () => onFileChanged(session));
+  startWatcher(session, path);
 }
 
 // Opens `path` in the active tab.
@@ -94,7 +113,7 @@ export async function loadIntoSession(
 
   const launched = isLaunchedPath(path);
   if (launched) startupMark('launched-doc-read', `${r.bytes} bytes`);
-  const { html, plaintext, blocks } = await startupTimed('render', () => render(r.markdown, {
+  const { html, blocks } = await startupTimed('render', () => render(r.markdown, {
     baseDir: r.dir,
     toAssetUrl,
   }));
@@ -162,7 +181,6 @@ export async function loadIntoSession(
     bytes: r.bytes,
     markdown: r.markdown,
     html,
-    plaintext,
     blocks,
     sidecarRaw: r.sidecarRaw,
     loadId: ++loadCounter,
@@ -205,12 +223,7 @@ export async function loadIntoSession(
     await session.disposeWatcher();
     session.disposeWatcher = null;
   }
-  if (!session.watcherPaused && !session.closed) {
-    const dispose = await startupTimed('watcher', () => installFileWatcher(path, () => onFileChanged(session)));
-    // The tab may have been closed while the watcher was being set up.
-    if (session.closed) await dispose();
-    else session.disposeWatcher = dispose;
-  }
+  if (!session.watcherPaused && !session.closed) startWatcher(session, path);
   // Callers (reloadSession's re-anchored count) read the annotations as
   // resolved against the new page.
   if (pageBack) await pageBack;

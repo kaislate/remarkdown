@@ -170,6 +170,17 @@
     indicatorHeight = layout.indicatorHeight;
   }
 
+  // Scroll and resize fire many times per frame, and each layout reads the
+  // DOM; only the last one of a frame matters.
+  let layoutFrame: number | null = null;
+  function scheduleLayout(): void {
+    if (layoutFrame !== null) return;
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = null;
+      updateLayout();
+    });
+  }
+
   function scrollToClick(e: PointerEvent | MouseEvent): void {
     const scroll = $viewerScroll;
     const map = minimapEl;
@@ -350,17 +361,17 @@
     // diagrams settling.
     const resizeObserver = typeof ResizeObserver === 'undefined'
       ? null
-      : new ResizeObserver(() => updateLayout());
+      : new ResizeObserver(() => scheduleLayout());
 
     const unsubScroll = viewerScroll.subscribe((el) => {
       if (currentScrollEl) {
-        currentScrollEl.removeEventListener('scroll', updateLayout);
+        currentScrollEl.removeEventListener('scroll', scheduleLayout);
         resizeObserver?.unobserve(currentScrollEl);
       }
       currentScrollEl = el;
       if (el) {
         resizeObserver?.observe(el);
-        el.addEventListener('scroll', updateLayout, { passive: true });
+        el.addEventListener('scroll', scheduleLayout, { passive: true });
         updateLayout();
         requestAnimationFrame(updateLayout);
       }
@@ -428,11 +439,12 @@
       requestAnimationFrame(() => requestAnimationFrame(updateLayout));
     });
 
-    window.addEventListener('resize', updateLayout);
+    window.addEventListener('resize', scheduleLayout);
 
     return () => {
-      if (currentScrollEl) currentScrollEl.removeEventListener('scroll', updateLayout);
-      window.removeEventListener('resize', updateLayout);
+      if (currentScrollEl) currentScrollEl.removeEventListener('scroll', scheduleLayout);
+      window.removeEventListener('resize', scheduleLayout);
+      if (layoutFrame !== null) cancelAnimationFrame(layoutFrame);
       if (mutationObserver) mutationObserver.disconnect();
       resizeObserver?.disconnect();
       snapshotNow = null;

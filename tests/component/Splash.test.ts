@@ -40,6 +40,17 @@ describe('Splash', () => {
     expect(document.querySelector('.splash')).toBeNull();
   });
 
+  it('leaves early once the first document is ready, after the logo has had its moment', async () => {
+    render(Splash, { props: { ready: true } });
+    // Not before HOLD_BEFORE_REVEAL (900ms).
+    await vi.advanceTimersByTimeAsync(850);
+    expect(document.querySelector('.splash')!.classList.contains('fading')).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.querySelector('.splash')!.classList.contains('fading')).toBe(true);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(document.querySelector('.splash')).toBeNull();
+  });
+
   it('clicking dismisses the splash early', async () => {
     render(Splash);
     expect(document.querySelector('.splash')!.classList.contains('fading')).toBe(false);

@@ -33,14 +33,28 @@ function markBody(): void {
   if (isTilingDesktop()) document.body.classList.add('tiling-desktop');
 }
 
-// Ask the backend once at startup, before anything mounts, so the first paint
-// already has the right shortcuts and chrome. The user agent is the fallback
-// when there is no backend to ask.
+// The backend puts its answer in the window before the page runs
+// (desktop_env::init_script in Rust), so startup needs no IPC round trip.
+function injectedEnv(): { os: OS; tiling: boolean } | null {
+  if (typeof window === 'undefined') return null;
+  const v = (window as unknown as { __RMD_ENV__?: { os?: unknown; tiling?: unknown } }).__RMD_ENV__;
+  if (v?.os !== 'windows' && v?.os !== 'macos' && v?.os !== 'linux') return null;
+  return { os: v.os, tiling: v.tiling === true };
+}
+
+// Settle the platform once at startup, before anything mounts, so the first
+// paint already has the right shortcuts and chrome. The injected answer comes
+// first; the user agent is the fallback when there is no backend to ask.
 export async function initPlatform(): Promise<void> {
-  try {
-    probed = await desktopEnv();
-  } catch {
-    probed = { os: osFromUserAgent(currentUA()), tiling: false };
+  const injected = injectedEnv();
+  if (injected) {
+    probed = injected;
+  } else {
+    try {
+      probed = await desktopEnv();
+    } catch {
+      probed = { os: osFromUserAgent(currentUA()), tiling: false };
+    }
   }
   markBody();
 }

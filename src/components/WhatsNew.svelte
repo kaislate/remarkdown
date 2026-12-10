@@ -1,5 +1,5 @@
 <script lang="ts">
-  // "What's new in remarkdown 0.9.1": shown once after updating (App.svelte),
+  // "What's new in remarkdown": shown once after updating (App.svelte),
   // and from Settings → About. A few pages, each a picture and a short
   // explanation, some with a way to try it there and then. However it's
   // closed, this version counts as seen.

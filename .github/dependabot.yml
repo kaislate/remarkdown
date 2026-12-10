@@ -7,3 +7,22 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # The installers carry these packages, so their advisories are ours
+  # (markdown-it, mermaid, DOMPurify and prosemirror-view read untrusted
+  # documents). Grouped so a week of patches is one reviewable pull request.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ['*']
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ['*']

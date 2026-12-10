@@ -73,7 +73,10 @@ describe('openPaths', () => {
 
     it('records each successfully opened file in recents', async () => {
       await openPaths(['/a.md', '/missing.md', '/b.md']);
-      expect(vi.mocked(recordRecent).mock.calls.map((c) => c[0])).toEqual(['/a.md', '/b.md']);
+      // Written after the open, not in front of it.
+      await vi.waitFor(() =>
+        expect(vi.mocked(recordRecent).mock.calls.map((c) => c[0])).toEqual(['/a.md', '/b.md']),
+      );
     });
   });
 
@@ -92,7 +95,9 @@ describe('openPaths', () => {
       await openPaths(['/a.md', '/b.md']);
       expect(paths()).toEqual(['/a.md']);
       expect(openDocumentWindow).toHaveBeenCalledWith('/b.md');
-      expect(vi.mocked(recordRecent).mock.calls.map((c) => c[0])).toEqual(['/a.md', '/b.md']);
+      await vi.waitFor(() =>
+        expect(vi.mocked(recordRecent).mock.calls.map((c) => c[0])).toEqual(['/a.md', '/b.md']),
+      );
     });
   });
 

@@ -1,4 +1,6 @@
 .superpowers/
+# Local agent state (worktrees, locks): never part of the project.
+.claude/
 node_modules/
 dist/
 src-tauri/target/

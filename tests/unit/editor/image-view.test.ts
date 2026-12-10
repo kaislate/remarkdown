@@ -29,7 +29,9 @@ describe('editor pictures', () => {
     const host = document.createElement('div');
     const v = createEditorView(host, unsafe, () => {}, undefined, (src) => resolveImageSrc(src, 'C:/docs', (p) => `asset:${p}`));
     expect(seen.some((s) => s.includes('attacker'))).toBe(false);
-    expect(host.querySelector('img')!.getAttribute('src')).toBe('');
+    // .editor-image img, not the first <img>: prosemirror-view puts separator
+    // images around an inline node view too, and those have no src.
+    expect(host.querySelector('.editor-image img')!.getAttribute('src')).toBe('');
     v.destroy();
   });
 
@@ -45,7 +47,7 @@ describe('editor pictures', () => {
     recordSrcs();
     const host = document.createElement('div');
     const v = createEditorView(host, '![x](img/a.png)\n', () => {}, undefined, (src) => resolveImageSrc(src, 'C:/docs', (p) => `asset:${p}`));
-    expect(host.querySelector('img')!.getAttribute('src')).toBe('asset:C:/docs/img/a.png');
+    expect(host.querySelector('.editor-image img')!.getAttribute('src')).toBe('asset:C:/docs/img/a.png');
     expect(seen).not.toContain('img/a.png');
     v.destroy();
   });

@@ -54,6 +54,33 @@ describe('initPlatform', () => {
     expect(document.body.classList.contains('tiling-desktop')).toBe(true);
   });
 
+  it('uses the environment the backend put in the window, without asking it', async () => {
+    (window as unknown as { __RMD_ENV__?: unknown }).__RMD_ENV__ = { os: 'linux', tiling: true };
+    try {
+      await initPlatform();
+      expect(desktopEnv).not.toHaveBeenCalled();
+      expect(platform()).toBe('linux');
+      expect(isTilingDesktop()).toBe(true);
+      expect(document.body.classList.contains('platform-linux')).toBe(true);
+      expect(document.body.classList.contains('tiling-desktop')).toBe(true);
+    } finally {
+      delete (window as unknown as { __RMD_ENV__?: unknown }).__RMD_ENV__;
+    }
+  });
+
+  it('ignores an injected environment it does not understand', async () => {
+    (window as unknown as { __RMD_ENV__?: unknown }).__RMD_ENV__ = { os: 'plan9', tiling: 'yes' };
+    vi.mocked(desktopEnv).mockResolvedValue({ os: 'macos', tiling: false });
+    try {
+      await initPlatform();
+      expect(desktopEnv).toHaveBeenCalled();
+      expect(platform()).toBe('macos');
+      expect(isTilingDesktop()).toBe(false);
+    } finally {
+      delete (window as unknown as { __RMD_ENV__?: unknown }).__RMD_ENV__;
+    }
+  });
+
   it('falls back to the user agent when the backend fails', async () => {
     vi.mocked(desktopEnv).mockRejectedValue(new Error('no backend'));
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(MAC_UA);

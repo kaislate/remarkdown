@@ -18,15 +18,29 @@
   // visible (1700 + 550 = 2250ms) right as the wordmark completes.
   const PRE_TAG_DELAY_MS = 1700;
 
+  // `ready`: the first document is on screen behind the splash. It then
+  // leaves as soon as the logo has had its moment (HOLD_BEFORE_REVEAL),
+  // instead of holding on for the whole animation.
+  interface Props { ready?: boolean }
+  let { ready = false }: Props = $props();
+
   let visible = $state(true);
   let fading = $state(false);
   let preTagLabel = $state<string | null>(null);
+  const startedAt = Date.now();
 
   function dismiss() {
     if (fading) return;
     fading = true;
     setTimeout(() => { visible = false; }, FADE_OUT_MS);
   }
+
+  $effect(() => {
+    if (!ready) return;
+    const left = Math.max(0, HOLD_BEFORE_REVEAL - (Date.now() - startedAt));
+    const t = setTimeout(dismiss, left);
+    return () => clearTimeout(t);
+  });
 
   onMount(() => {
     let cancelled = false;

@@ -1,6 +1,8 @@
 // First, so its evaluation marks when the entry chunk starts to run.
 import { startupMark } from './lib/startup-trace';
-import '@fontsource/patrick-hand/400.css';
+// Latin only: the other subsets (cyrillic, greek, vietnamese) were embedded
+// and never used by this app's own text.
+import '@fontsource/patrick-hand/latin-400.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { flushSave } from './lib/save';

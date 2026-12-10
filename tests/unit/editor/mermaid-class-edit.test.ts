@@ -411,8 +411,15 @@ function opsFor(m: ClassModel, map: ClassSourceMap): Op[] {
         x.relations = x.relations.filter((r) => r.from !== id && r.to !== id);
         x.notes = x.notes.filter((n) => n.classId !== id);
         x.namespaces = x.namespaces
-          .map((n) => ({ ...n, classIds: n.classIds.filter((k) => k !== id) }))
-          .filter((n) => n.classIds.length || x.notes.some((no) => no.namespace === n.id));
+          .map((n) => ({ ...n, classIds: n.classIds.filter((k) => k !== id) }));
+        // A dotted namespace keeps an entry for each level above it (as
+        // mermaid's ClassDB does), so a parent stays while a child is kept.
+        const kept = x.namespaces.filter(
+          (n) => n.classIds.length || x.notes.some((no) => no.namespace === n.id),
+        );
+        x.namespaces = x.namespaces.filter((n) =>
+          kept.some((k) => k.id === n.id || k.id.startsWith(n.id + '.')),
+        );
       },
       touches: del,
     });

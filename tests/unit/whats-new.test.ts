@@ -36,9 +36,9 @@ describe('shouldShowWhatsNew', () => {
 });
 
 describe('the pages', () => {
-  it('walk through each part of finding your place, each with a picture', () => {
-    expect(WHATS_NEW_VERSION).toBe('0.9.1');
-    expect(WHATS_NEW_PAGES.map((p) => p.id)).toEqual(['open-at-line', 'go-to', 'copy-spot', 'line-numbers']);
+  it('walk through what this version changed, each with a picture', () => {
+    expect(WHATS_NEW_VERSION).toBe('0.9.2');
+    expect(WHATS_NEW_PAGES.map((p) => p.id)).toEqual(['opens-sooner', 'tabs-sleep']);
     for (const p of WHATS_NEW_PAGES) {
       expect(p.title.length).toBeGreaterThan(0);
       expect(p.body.length).toBeGreaterThan(0);

@@ -7,11 +7,10 @@ const fixture = (name: string) =>
   readFileSync(resolve(__dirname, '../fixtures', name), 'utf-8');
 
 describe('MarkdownRenderer.render (core)', () => {
-  it('returns html, plaintext, and blocks for a simple document', async () => {
+  it('returns html and blocks for a simple document', async () => {
     const result = await render(fixture('simple.md'));
     expect(result.html).toContain('<h1');
     expect(result.html).toContain('Heading');
-    expect(result.plaintext).toContain('First paragraph with bold and italic.');
     expect(result.blocks.length).toBeGreaterThan(0);
   });
 
@@ -122,6 +121,15 @@ describe('MarkdownRenderer.render (image src rewriting)', () => {
   it('leaves images as-is when no baseDir is provided', async () => {
     const { html } = await render('![x](./p.png)');
     expect(html).toContain('src="./p.png"');
+  });
+
+  it('asks the webview to load pictures lazily, off the first paint', async () => {
+    const { html } = await render('![x](./p.png)', {
+      baseDir: '/tmp/doc',
+      toAssetUrl: (abs) => `asset://localhost/${abs.replace(/^\//, '')}`,
+    });
+    expect(html).toContain('loading="lazy"');
+    expect(html).toContain('decoding="async"');
   });
 
   it('empties an asset url or network share written in the markdown, with or without a folder', async () => {

@@ -17,8 +17,7 @@
 // loaded only then, and is forgiving: a grammar pattern it can't express
 // is skipped rather than failing the language.
 
-import { createHighlighterCore, type HighlighterCore, type LanguageInput } from 'shiki/core';
-import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
+import type { HighlighterCore, LanguageInput } from 'shiki/core';
 import { SUPPORTED_LANGUAGES } from './editor/code-block-languages';
 
 type Supported = (typeof SUPPORTED_LANGUAGES)[number];
@@ -49,26 +48,43 @@ const GRAMMARS: Record<Supported, LanguageInput> = {
 
 // Grammars that colour nested code with any other loaded grammar.
 const NEEDS_ALL = new Set<string>(['markdown', 'svelte', 'fsharp']);
+// Of those, the ones whose nested code is itself a fence, which the text
+// can be scanned for (MarkdownRenderer). A svelte file's embedded languages
+// come from <script lang> / <style lang> and an F# doc comment is markdown
+// without fences, so those keep loading everything.
+const NESTED_BY_FENCE = new Set<string>(['markdown']);
 
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 const loaded = new Map<string, Promise<void>>();
 
 const themes = () => [import('shiki/themes/github-dark.mjs'), import('shiki/themes/github-light.mjs')];
 
-export function getHighlighter(): Promise<HighlighterCore> {
-  if (!highlighterPromise) {
-    const starting = createHighlighterCore({
+// Shiki itself is fetched here too: a document with no code never needs it,
+// and it is a fair part of the entry chunk otherwise.
+async function startHighlighter(): Promise<HighlighterCore> {
+  const [{ createHighlighterCore }, { createOnigurumaEngine }] = await Promise.all([
+    import('shiki/core'),
+    import('shiki/engine/oniguruma'),
+  ]);
+  try {
+    return await createHighlighterCore({
       themes: themes(),
       langs: [],
       engine: createOnigurumaEngine(import('shiki/wasm')),
-    }).catch(async () => {
-      const { createJavaScriptRegexEngine } = await import('shiki/engine/javascript');
-      return createHighlighterCore({
-        themes: themes(),
-        langs: [],
-        engine: createJavaScriptRegexEngine({ forgiving: true }),
-      });
     });
+  } catch {
+    const { createJavaScriptRegexEngine } = await import('shiki/engine/javascript');
+    return createHighlighterCore({
+      themes: themes(),
+      langs: [],
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+    });
+  }
+}
+
+export function getHighlighter(): Promise<HighlighterCore> {
+  if (!highlighterPromise) {
+    const starting = startHighlighter();
     highlighterPromise = starting;
     // A highlighter that couldn't start isn't kept: the next caller tries
     // again, from scratch (no grammar is registered on a new one yet).
@@ -87,13 +103,23 @@ function isSupported(lang: string): lang is Supported {
 
 // Loads what highlighting these languages (supported names, or 'text')
 // needs. Each grammar loads once, even when asked for again meanwhile.
-export async function ensureLanguages(langs: Iterable<string>): Promise<HighlighterCore> {
+//
+// `loadAllFor`: of the languages that colour nested code with whichever other
+// grammars are loaded (NEEDS_ALL), the ones whose text really holds nested
+// code. For the others only their own grammar loads; without this option
+// every NEEDS_ALL language brings all twenty, as before.
+export async function ensureLanguages(
+  langs: Iterable<string>,
+  opts: { loadAllFor?: ReadonlySet<string> } = {},
+): Promise<HighlighterCore> {
   const hl = await getHighlighter();
   const wanted = new Set<Supported>();
   for (const lang of langs) {
     if (!isSupported(lang)) continue;
-    if (NEEDS_ALL.has(lang)) SUPPORTED_LANGUAGES.forEach((l) => wanted.add(l));
-    else wanted.add(lang);
+    const nestedKnown = NESTED_BY_FENCE.has(lang);
+    if (NEEDS_ALL.has(lang) && (!nestedKnown || (opts.loadAllFor?.has(lang) ?? true))) {
+      SUPPORTED_LANGUAGES.forEach((l) => wanted.add(l));
+    } else wanted.add(lang);
   }
   // In list order, as the old highlighter registered them.
   // The modules download in parallel; they're registered one by one.

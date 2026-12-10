@@ -67,6 +67,15 @@ describe('reader code highlighting, grammars loaded on demand', () => {
     expect(shikiBlocks(html)).toEqual([await oldHighlight('markdown', SAMPLES.markdown)]);
   });
 
+  it('a markdown block with no nested code loads only markdown, not all twenty', async () => {
+    vi.resetModules();
+    const fresh = await import('../../src/lib/MarkdownRenderer');
+    const highlighter = await import('../../src/lib/shiki-highlighter');
+    const { html } = await fresh.render(fence('markdown', '# Just prose\n\nNo code inside.\n'));
+    expect(shikiBlocks(html)).toHaveLength(1);
+    expect(highlighter.loadedLanguageCount()).toBeLessThan(SUPPORTED_LANGUAGES.length);
+  });
+
   it('a document with one shell snippet loads only that grammar, not all twenty', async () => {
     const { html } = await render(fence('bash', SAMPLES.bash));
     expect(shikiBlocks(html)).toHaveLength(1);

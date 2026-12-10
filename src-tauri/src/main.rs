@@ -93,6 +93,12 @@ fn main() {
                     tauri::webview::PageLoadEvent::Started => "page-load-started",
                     tauri::webview::PageLoadEvent::Finished => "page-load-finished",
                 });
+                // The window is built hidden (tauri.conf.json) so the user
+                // never sees an empty white webview: show it once its page,
+                // and so its background, is loaded.
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                    let _ = webview.window().show();
+                }
             }
         })
         .setup(|app| {
@@ -101,9 +107,21 @@ fn main() {
             // pages either. Built first, where Tauri would have built it.
             for config in &app.config().app.windows {
                 let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
-                navigation::lock_to_app(builder, navigation::dev_url(app.handle())).build()?;
+                navigation::lock_to_app(builder, navigation::dev_url(app.handle()))
+                    .initialization_script(desktop_env::init_script())
+                    .build()?;
             }
             startup_trace::mark("window-built");
+            // A page that never finishes loading must not leave the window
+            // hidden for good: show it anyway after a moment.
+            if let Some(main) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    if !main.is_visible().unwrap_or(true) {
+                        let _ = main.show();
+                    }
+                });
+            }
             // Before any window reads them: 0.8.0 resets settings once.
             fresh_start::run(app.handle());
             #[cfg(target_os = "linux")]

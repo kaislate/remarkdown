@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+// The app runs under its own Content Security Policy, which forbids eval:
+// zod 4's JIT-compiled object validators would be blocked (and log a CSP
+// violation). Its plain path validates the same, only a little slower.
+z.config({ jitless: true });
+
 export const AnchorSchema = z.object({
   text: z.string(),
   prefix: z.string(),

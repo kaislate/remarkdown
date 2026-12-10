@@ -123,6 +123,8 @@ describe('elementsForLines: fallbacks follow the file, not the page', () => {
     const t = performance.now();
     const els = elementsForLines(root, 1, 9_999_999);
     expect(els).toHaveLength(6000);
-    expect(performance.now() - t).toBeLessThan(150);
+    // A guard against a quadratic walk (that would take seconds), not a
+    // benchmark: other test files run at the same time on the same CPU.
+    expect(performance.now() - t).toBeLessThan(400);
   });
 });

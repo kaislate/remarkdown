@@ -4,13 +4,11 @@ import { get } from 'svelte/store';
 import WhatsNew from '../../src/components/WhatsNew.svelte';
 import { activeModal, openModal } from '../../src/stores/modals';
 import { settings, resetSettings } from '../../src/stores/settings';
-import { goToOpen } from '../../src/stores/go-to';
 import { WHATS_NEW_VERSION, WHATS_NEW_PAGES } from '../../src/lib/whats-new';
 
 beforeEach(() => {
   resetSettings();
   activeModal.set(null);
-  goToOpen.set(false);
 });
 
 function show() {
@@ -56,23 +54,7 @@ describe("What's new", () => {
     expect(get(settings).whatsNewSeen).toBe(WHATS_NEW_VERSION);
   });
 
-  it('the line-numbers page has the setting right there', async () => {
-    show();
-    await Promise.resolve();
-    for (let i = 1; i < WHATS_NEW_PAGES.length; i++) await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    const toggle = screen.getByRole('switch', { name: 'Show line numbers on hover' });
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await fireEvent.click(toggle);
-    expect(get(settings).showSourceLines).toBe(true);
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-  });
-
-  it('the Go to… page can open Go to… straight away', async () => {
-    show();
-    await Promise.resolve();
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await fireEvent.click(screen.getByRole('button', { name: /Try Go to/ }));
-    expect(get(activeModal)).toBeNull();
-    expect(get(goToOpen)).toBe(true);
-  });
+  // A page may carry an action (a switch, a button that opens a tool). The
+  // 0.9.2 pages have none, so there is nothing to press here; a future
+  // release that adds one adds its test with it.
 });

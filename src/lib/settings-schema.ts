@@ -1,4 +1,7 @@
 import { z } from 'zod';
+
+// No eval under the app's Content Security Policy (see schema.ts).
+z.config({ jitless: true });
 import { ZOOM_LEVELS } from '../stores/ui';
 import { HIGHLIGHT_COLORS, DRAW_COLORS } from '../stores/tool';
 import { READER_THEMES } from './reader-themes';

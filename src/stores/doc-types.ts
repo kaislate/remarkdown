@@ -7,7 +7,6 @@ export interface DocState {
   bytes: number;
   markdown: string;
   html: string;
-  plaintext: string;
   blocks: string[];
   sidecarRaw: string | null;
   // Increases with every load into a tab, so a forced reload of identical

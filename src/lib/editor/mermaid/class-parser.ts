@@ -895,7 +895,14 @@ class ClassParser {
     }
     if (!id) throw new ParseError('namespace needs a name');
     const open = this.expect('STRUCT_START');
-    if (!this.namespaces.has(id)) this.namespaces.set(id, { id, classIds: [] });
+    // mermaid's ClassDB keeps an entry for every level of a dotted name
+    // (`Company.Billing` makes `Company` too, empty), and draws the levels
+    // as nested groups: the model keeps them too, so it matches what's drawn.
+    const parts = id.split('.');
+    for (let i = 1; i <= parts.length; i++) {
+      const ancestor = parts.slice(0, i).join('.');
+      if (!this.namespaces.has(ancestor)) this.namespaces.set(ancestor, { id: ancestor, classIds: [] });
+    }
     const stmt = this.pushStmt('namespace', t.start, open.end, []);
     const nsIndex = this.map.namespaces.length;
     this.map.namespaces.push({ stmt, id, open: this.o(open.start), close: -1 });

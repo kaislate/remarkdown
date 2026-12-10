@@ -30,6 +30,12 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let pendingSession: DocSession | null = null;
 // Last JSON written per tab, so unchanged annotations aren't rewritten.
 let lastSerialized = new WeakMap<DocSession, string>();
+// Tabs whose last save failed: their annotations are only in memory, so
+// nothing may drop them (stores/tab-eviction.ts asks).
+const saveFailed = new WeakSet<DocSession>();
+export function hasSaveFailed(session: DocSession): boolean {
+  return saveFailed.has(session);
+}
 
 function sidecarFor(session: DocSession): { path: string; json: string } | null {
   const d = get(session.doc);
@@ -86,6 +92,7 @@ async function doSave(session: DocSession): Promise<void> {
     try {
       await writeSidecar(current.path, current.json);
       lastSerialized.set(session, current.json);
+      saveFailed.delete(session);
       savedPulse.set(Date.now());
       persistentSaveError.set(null);
       return;
@@ -96,6 +103,7 @@ async function doSave(session: DocSession): Promise<void> {
       }
     }
   }
+  saveFailed.add(session);
   persistentSaveError.set(`Could not save annotations: ${String(lastErr)}`);
 }
 

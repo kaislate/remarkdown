@@ -48,10 +48,9 @@ function withinFileWait<T>(call: Promise<T>): Promise<T> {
   });
 }
 
-export async function readDocument(path: string): Promise<ReadDocumentResult> {
-  // Rust returns fields with snake_case by default in tauri 2.x unless configured.
-  // We remap once here so the rest of the frontend sees camelCase only.
-  const raw = await withinFileWait(invoke<any>('read_document', { path }));
+// Rust returns fields with snake_case by default in tauri 2.x unless configured.
+// We remap once here so the rest of the frontend sees camelCase only.
+function mapReadDocument(raw: any): ReadDocumentResult {
   return {
     path: raw.path,
     dir: raw.dir,
@@ -61,6 +60,45 @@ export async function readDocument(path: string): Promise<ReadDocumentResult> {
     sha256: raw.sha256,
     bytes: raw.bytes,
   };
+}
+
+// One read asked for early, before the rest of startup is done (App starts
+// the launched file while settings are still loading). The next read of the
+// same path gets that answer instead of asking again; it is used once, so a
+// later reload after an outside edit still sees the disk. Kept only for a
+// short while, in case nothing ever asks for it.
+const PREFETCH_TTL_MS = 15_000;
+interface Prefetched {
+  path: string;
+  at: number;
+  result: Promise<ReadDocumentResult>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+let prefetched: Prefetched | null = null;
+
+export function prefetchDocument(path: string): void {
+  if (prefetched?.path === path && Date.now() - prefetched.at < PREFETCH_TTL_MS) return;
+  const result = withinFileWait(invoke<any>('read_document', { path })).then(mapReadDocument);
+  // Whoever asks for it reports a failure; an unanswered one is not
+  // unhandled.
+  result.catch(() => {});
+  const entry: Prefetched = { path, at: Date.now(), result, timer: null };
+  // Forget it by itself: an unused read can hold a whole document, and an
+  // old one must never be handed out later.
+  entry.timer = setTimeout(() => {
+    if (prefetched === entry) prefetched = null;
+  }, PREFETCH_TTL_MS);
+  prefetched = entry;
+}
+
+export async function readDocument(path: string): Promise<ReadDocumentResult> {
+  const early = prefetched;
+  if (early && early.path === path && Date.now() - early.at < PREFETCH_TTL_MS) {
+    prefetched = null;
+    if (early.timer) clearTimeout(early.timer);
+    return early.result;
+  }
+  return mapReadDocument(await withinFileWait(invoke<any>('read_document', { path })));
 }
 
 export async function writeSidecar(mdPath: string, json: string): Promise<void> {
@@ -115,17 +153,29 @@ export async function loadSettingsJson(): Promise<string | null> {
   return await invoke<string | null>('load_settings');
 }
 
-export async function saveSettingsJson(json: string): Promise<void> {
-  await invoke('save_settings', { json });
+// App-state saves go out one at a time, in order: two in flight at once (a
+// setting changed while the last write was still going) could finish out of
+// order and let an older snapshot win on disk.
+function inOrder<A extends unknown[]>(fn: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
+  let chain: Promise<unknown> = Promise.resolve();
+  return (...args: A) => {
+    const run = chain.then(() => fn(...args));
+    chain = run.catch(() => {});
+    return run;
+  };
 }
+
+export const saveSettingsJson = inOrder(async (json: string) => {
+  await invoke('save_settings', { json });
+});
 
 export async function loadReadingProgressJson(): Promise<string | null> {
   return await invoke<string | null>('load_reading_progress');
 }
 
-export async function saveReadingProgressJson(json: string): Promise<void> {
+export const saveReadingProgressJson = inOrder(async (json: string) => {
   await invoke('save_reading_progress', { json });
-}
+});
 
 export async function ensureWelcomeDoc(): Promise<string> {
   return await invoke<string>('ensure_welcome_doc');
@@ -175,9 +225,9 @@ export async function loadSessionJson(): Promise<string | null> {
   return await invoke<string | null>('load_session');
 }
 
-export async function saveSessionJson(json: string): Promise<void> {
+export const saveSessionJson = inOrder(async (json: string) => {
   await invoke('save_session', { json });
-}
+});
 
 // Outside Tauri (vitest, Playwright) listen() rejects. The local set keeps
 // the callback reachable so tests — and the e2e bridge — can fire it.
