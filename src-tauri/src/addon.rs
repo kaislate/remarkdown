@@ -53,8 +53,11 @@ pub struct AddonInstall {
 #[tauri::command]
 pub async fn download_cli(app: tauri::AppHandle) -> Result<AddonInstall, CommandError> {
     // The updater installs ring's rustls provider at startup; this is the
-    // same one (and the same reqwest), so nothing new is linked.
+    // same one (and the same reqwest), so nothing new is linked. The
+    // deprecation is about post-quantum algorithms, and the updater (which
+    // this mirrors exactly) names the same provider.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let client = reqwest::Client::builder()
