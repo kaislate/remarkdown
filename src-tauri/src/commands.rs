@@ -79,7 +79,7 @@ fn sidecar_path_for(md_path: &Path) -> PathBuf {
 // render. Annotation files warn at 2 MB (save.ts), and drawings are what
 // make them big; 64 MB is 30 times that.
 const DOCUMENT_LIMIT: u64 = 50 * 1024 * 1024;
-const SIDECAR_LIMIT: u64 = 64 * 1024 * 1024;
+pub(crate) const SIDECAR_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug)]
 enum ReadRefused {
@@ -183,7 +183,7 @@ fn read_document_bytes(md_path: &Path) -> Result<Vec<u8>, CommandError> {
     }
 }
 
-fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandError> {
+pub(crate) fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandError> {
     let md_path = document_path(&path)?;
     check_readable(&md_path, is_document_path)?;
     let bytes = read_document_bytes(&md_path)?;
@@ -285,7 +285,7 @@ pub async fn write_sidecar(
     on_blocking_thread(move || write_sidecar_blocking(md_path, json, expected)).await?
 }
 
-fn write_sidecar_blocking(
+pub(crate) fn write_sidecar_blocking(
     md_path: String,
     json: String,
     expected: SidecarExpect,
