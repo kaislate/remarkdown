@@ -277,6 +277,8 @@ remarkdown-cli --mcp                          # MCP server on stdin/stdout
 
 `--mcp` speaks the Model Context Protocol over stdio - no port, no network, the IDE that launched it owns the connection - and offers `read_annotations`, `add_note` and `set_note_status`. Point your IDE's MCP configuration at the `remarkdown-cli` binary with the `--mcp` argument.
 
+An **agent skill** explaining these tools is in [`skills/remarkdown/SKILL.md`](skills/remarkdown/SKILL.md): drop the folder into your agent's skills directory (for Claude Code, `.claude/skills/`) and it can read, answer and resolve your re.marks.
+
 ---
 
 ## 🚀 Getting started
