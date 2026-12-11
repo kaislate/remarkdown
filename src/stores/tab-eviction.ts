@@ -44,6 +44,7 @@ function pinned(s: DocSession, active: DocSession): boolean {
     get(s.editMode) ||
     s.watcherPaused ||
     s.editConflict !== null ||
+    s.sidecarConflict !== null ||
     s.pendingDiskReload ||
     s.pendingPlace !== null ||
     // Its last save failed: the annotations are only in memory.

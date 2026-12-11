@@ -1,10 +1,15 @@
 <script lang="ts">
-  import { resolvedAnnots, currentViewerRoot } from '../stores/annots';
+  import { get } from 'svelte/store';
+  import { resolvedAnnots, currentViewerRoot, annots, replaceAll, updateAnnotation } from '../stores/annots';
   import { viewerScroll } from '../stores/viewport';
   import { doc } from '../stores/doc';
   import { settings } from '../stores/settings';
   import { contextFor as buildContext } from '../lib/note-context';
   import type { Note } from '../lib/schema';
+  import { checkPathsExist, openFileDialog, readDocument, writeDocument } from '../lib/tauri-api';
+  import { buildReviewMarkdown, mergeReview, parseReviewMarkdown, reviewPathFor } from '../lib/review-export';
+  import { withinLoadLimits } from '../lib/sidecar';
+  import { addToast } from '../stores/toasts';
 
   let open = $state(false);
 
@@ -69,6 +74,67 @@
     const s = text.replace(/\s+/g, ' ').trim();
     return s.length <= n ? s : s.slice(0, n).trimEnd() + '…';
   }
+
+  // The whole sidecar as a review file beside the document, which an
+  // assistant (or a colleague) can read, and Import can read back.
+  async function exportReview(): Promise<void> {
+    const d = $doc;
+    if (!d) return;
+    const path = reviewPathFor(d.path);
+    // An existing review may have been edited since (by a person, or an
+    // assistant): only replace the version just read.
+    let existing: string | null = null;
+    try {
+      // Only "not there" means absent: a review file that exists but can't
+      // be read must not be overwritten either.
+      if ((await checkPathsExist([path]))[0]) existing = (await readDocument(path)).sha256;
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not read the existing review: ${String(e)}` });
+      return;
+    }
+    try {
+      await writeDocument(path, buildReviewMarkdown(d.path, get(annots)), existing);
+      addToast({ kind: 'info', message: `Review written to ${path.split(/[\\/]/).pop()}` });
+    } catch (e) {
+      if (e && typeof e === 'object' && 'Conflict' in e) {
+        addToast({ kind: 'warning', message: 'The review file changed since it was read. Import or rename it, then export again.' });
+      } else {
+        addToast({ kind: 'error', message: `Could not write the review: ${String(e)}` });
+      }
+    }
+  }
+
+  async function importReview(): Promise<void> {
+    try {
+      const path = await openFileDialog();
+      if (!path) return;
+      const file = await readDocument(path);
+      const parsed = parseReviewMarkdown(file.markdown);
+      if (!parsed.ok) {
+        addToast({ kind: 'warning', message: `Could not import: ${parsed.reason}` });
+        return;
+      }
+      const name = $doc?.path.split(/[\\/]/).pop() ?? '';
+      if (parsed.document && name && parsed.document.toLowerCase() !== name.toLowerCase()) {
+        addToast({ kind: 'warning', message: `That review is for ${parsed.document}, not ${name}. Open that document and import it there.` });
+        return;
+      }
+      const merged = mergeReview(get(annots), parsed.annotations);
+      // The sidecar would be refused whole on the next load past the limits.
+      if (!withinLoadLimits(merged)) {
+        addToast({ kind: 'warning', message: 'That would be more annotations, or drawing, than remarkdown can hold.' });
+        return;
+      }
+      replaceAll(merged);
+      addToast({ kind: 'info', message: `Imported ${parsed.annotations.length} annotations.` });
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not import the review: ${String(e)}` });
+    }
+  }
+
+  function toggleStatus(note: Note): void {
+    updateAnnotation(note.id, (a) => ({ ...a, status: a.status === 'resolved' ? 'open' : 'resolved' }) as typeof a);
+  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -96,6 +162,14 @@
       <div class="popup glass" role="dialog" aria-label="re.marks">
         <header>
           <h3>re<span class="brand-dot">.</span>marks{notes.length > 0 ? ` (${notes.length})` : ''}</h3>
+          <div class="review-actions">
+            <button onclick={exportReview} title="Write every annotation to a review file beside the document">
+              Export
+            </button>
+            <button onclick={importReview} title="Read a review file back in">
+              Import
+            </button>
+          </div>
         </header>
         {#if notes.length === 0}
           <p class="empty-state">
@@ -105,7 +179,7 @@
         {:else}
           <ul>
             {#each notes as n (n.note.id)}
-              <li>
+              <li class:resolved={n.note.status === 'resolved'}>
                 <button class="note-row" onclick={() => jumpTo(n.range)}>
                   <span class="dot" aria-hidden="true"></span>
                   <div class="text">
@@ -117,6 +191,12 @@
                     {/if}
                   </div>
                 </button>
+                <button
+                  class="status"
+                  aria-label={n.note.status === 'resolved' ? 'Reopen this re.mark' : 'Mark this re.mark resolved'}
+                  title={n.note.status === 'resolved' ? 'Reopen' : 'Resolve'}
+                  onclick={() => toggleStatus(n.note)}
+                >{n.note.status === 'resolved' ? '↺' : '✓'}</button>
               </li>
             {/each}
           </ul>
@@ -287,6 +367,29 @@
   }
   header {
     padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  /* Export / Import: the review file beside the document. */
+  .review-actions {
+    display: flex;
+    gap: 4px;
+  }
+  .review-actions button {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--glass-border);
+    background: transparent;
+    color: var(--fg-1);
+    cursor: pointer;
+  }
+  .review-actions button:hover {
+    background: var(--accent-soft);
+    color: var(--fg-0);
   }
   h3 {
     margin: 0;
@@ -328,6 +431,34 @@
   }
   li {
     margin: 0;
+    display: flex;
+    align-items: flex-start;
+  }
+  /* Resolved ones stay listed, quieter, until reopened. */
+  li.resolved .text {
+    opacity: 0.55;
+  }
+  li.resolved .dot {
+    background: transparent;
+    border: 1px solid var(--fg-2);
+    box-shadow: none;
+  }
+  .status {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-top: 2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-2);
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .status:hover {
+    background: var(--accent-soft);
+    color: var(--fg-0);
   }
   .note-row {
     width: 100%;

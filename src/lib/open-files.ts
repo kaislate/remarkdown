@@ -19,6 +19,7 @@ import { recordRecent } from '../stores/recent';
 import { addToast } from '../stores/toasts';
 import { openDocumentWindow, openFileDialog, takePendingOpens } from './tauri-api';
 import { noteLaunchedPaths } from './startup-trace';
+import { askAboutSidecarConflict } from './sidecar-conflict';
 import { requestPlace, type Place } from './place';
 
 // Opens run one at a time. They can overlap in practice — the startup
@@ -122,6 +123,13 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
 // the edits to THEIR file and leave edit mode cleanly. Refuses (false) while
 // that tab is waiting on a "changed by another program" decision.
 async function leaveEditingFor(session: DocSession, nextPath: string): Promise<boolean> {
+  if (session.sidecarConflict) {
+    // Its annotations are in memory only until the user decides: loading
+    // another file here would drop them.
+    askAboutSidecarConflict(session);
+    addToast({ kind: 'warning', message: 'Decide about this tab\u2019s annotations first, then open the file again.' });
+    return false;
+  }
   if (!get(session.editMode)) return true;
   await runBeforeSwitch(); // flushes this tab's pending save and waits for it
   if (session.editConflict) {

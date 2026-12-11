@@ -5,6 +5,32 @@ import { z } from 'zod';
 // violation). Its plain path validates the same, only a little slower.
 z.config({ jitless: true });
 
+// Where an annotation is in the file, 1-based and inclusive (source-lines.ts).
+export const LineRangeSchema = z
+  .tuple([z.number().int().positive(), z.number().int().positive()])
+  .refine(([a, b]) => a <= b);
+
+// Things a person or a tool may attach to any annotation. remarkdown writes
+// all of them back, and the annotation objects are loose, so a field this
+// version doesn't know (an assistant's own metadata) survives a round trip
+// too instead of being dropped on the next save.
+//
+// Each is read leniently: a value we don't expect (`status: "addressed"`,
+// `author: "assistant"`) is kept as it is rather than refusing the whole
+// file (which would hide every annotation behind the corrupt-sidecar
+// dialog) or being deleted (which would lose what a tool meant). The app
+// narrows a value where it uses it; `lines` is validated when the app writes
+// it itself.
+const AnnotationMeta = {
+  author: z.any().optional(),
+  status: z.any().optional(),
+  tags: z.any().optional(),
+  // The annotation this one answers (a thread).
+  replyTo: z.any().optional(),
+  // Refreshed from the page on save, when it can be worked out.
+  lines: z.any().optional(),
+};
+
 export const AnchorSchema = z.object({
   text: z.string(),
   prefix: z.string(),
@@ -16,22 +42,24 @@ export const AnchorSchema = z.object({
   endBlockHint: z.string().optional(),
 });
 
-export const HighlightSchema = z.object({
+export const HighlightSchema = z.looseObject({
   id: z.string(),
   type: z.literal('highlight'),
   color: z.string(),
   anchor: AnchorSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+  ...AnnotationMeta,
 });
 
-export const NoteSchema = z.object({
+export const NoteSchema = z.looseObject({
   id: z.string(),
   type: z.literal('note'),
   anchor: AnchorSchema,
   body: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  ...AnnotationMeta,
 });
 
 export const StrokeSchema = z.object({
@@ -109,13 +137,14 @@ export const DrawingShapeSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export const DrawingSchema = z.object({
+export const DrawingSchema = z.looseObject({
   id: z.string(),
   type: z.literal('drawing'),
   shape: DrawingShapeSchema,
   recognitionConfidence: z.number().min(0).max(1).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  ...AnnotationMeta,
 });
 
 export const AnnotationSchema = z.discriminatedUnion('type', [

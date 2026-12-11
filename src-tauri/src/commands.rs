@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -138,6 +138,10 @@ pub struct ReadDocumentResult {
     pub dir: String,
     pub markdown: String,
     pub sidecar_raw: Option<String>,
+    /// sha256 of the sidecar bytes as read: what a save must still find on
+    /// disk (write_sidecar's expected_sha256), so an annotation file changed
+    /// by another program meanwhile is never silently overwritten.
+    pub sidecar_sha256: Option<String>,
     /// A sidecar is there but will never load: it's too large, isn't an
     /// ordinary file, or isn't text. The frontend offers to back it up, as
     /// for a corrupt one.
@@ -189,6 +193,7 @@ fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandErr
 
     let sc_path = sidecar_path_for(&md_path);
     let mut sidecar_unreadable = false;
+    let mut sidecar_sha256 = None;
     // Looked at without following it. The sidecar is read with no click,
     // and a cloned repo keeps its links: following one to a share would
     // sign in to that host (and wait on it), and one into /net would mount
@@ -214,13 +219,21 @@ fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandErr
             Err(e) => Err(ReadRefused::Io(e)),
         };
         match read {
-            Ok(raw) => match String::from_utf8(raw) {
-                Ok(text) => Some(text),
-                Err(_) => {
-                    sidecar_unreadable = true;
-                    None
+            Ok(raw) => {
+                // Hashed before it is turned into text: a save compares the
+                // file's bytes on disk with this.
+                let sha = sha256_hex(&raw);
+                match String::from_utf8(raw) {
+                    Ok(text) => {
+                        sidecar_sha256 = Some(sha);
+                        Some(text)
+                    }
+                    Err(_) => {
+                        sidecar_unreadable = true;
+                        None
+                    }
                 }
-            },
+            }
             Err(ReadRefused::NotAFile | ReadRefused::TooLarge) => {
                 sidecar_unreadable = true;
                 None
@@ -240,22 +253,86 @@ fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandErr
         dir,
         markdown,
         sidecar_raw,
+        sidecar_sha256,
         sidecar_unreadable,
         sha256,
         bytes: byte_len,
     })
 }
 
-#[tauri::command]
-pub async fn write_sidecar(md_path: String, json: String) -> Result<(), CommandError> {
-    on_blocking_thread(move || write_sidecar_blocking(md_path, json)).await?
+/// What a tab believes the annotations file holds, for write_sidecar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SidecarExpect {
+    /// It read or wrote this sha.
+    Sha(String),
+    /// It saw no file at all: one that appeared since is someone else's.
+    Absent,
+    /// Nothing to check (a file this tab never read, or one just set aside).
+    Any,
 }
 
-fn write_sidecar_blocking(md_path: String, json: String) -> Result<(), CommandError> {
+/// Writes the annotations file and returns the sha256 of what was written.
+/// With `expected` naming a version, refuses (Conflict) when the file on
+/// disk is no longer it: another program (or an assistant) edited it
+/// meanwhile, and its version must not be silently overwritten.
+#[tauri::command]
+pub async fn write_sidecar(
+    md_path: String,
+    json: String,
+    expected: SidecarExpect,
+) -> Result<String, CommandError> {
+    on_blocking_thread(move || write_sidecar_blocking(md_path, json, expected)).await?
+}
+
+fn write_sidecar_blocking(
+    md_path: String,
+    json: String,
+    expected: SidecarExpect,
+) -> Result<String, CommandError> {
     let md = document_path(&md_path)?;
     let sc = sidecar_path_for(&md);
+    if expected != SidecarExpect::Any {
+        check_sidecar_unchanged(&sc, &expected)?;
+    }
     crate::sidecar::atomic_write_user_file(&sc, json.as_bytes())?;
-    Ok(())
+    Ok(sha256_hex(json.as_bytes()))
+}
+
+// Whether the annotations file is still the version `expected` names.
+fn check_sidecar_unchanged(sc: &Path, expected: &SidecarExpect) -> Result<(), CommandError> {
+    // Hashed as it streams in, like the document's check. Not opening
+    // anything but an ordinary file keeps a FIFO from blocking forever; a
+    // file that can't be hashed (locked, say) is an error, not a reason to
+    // write over whatever it holds.
+    let disk = match fs::symlink_metadata(sc) {
+        // A link (a cloned repo can ship one): never read through one that
+        // leaves this machine, which would reach the host and may sign in
+        // to it. The write replaces the link with a plain file anyway.
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if crate::asset_protocol::links_off_this_machine(sc) {
+                return Err(CommandError::Conflict(String::new()));
+            }
+            open_to_read(sc).and_then(sha256_of_reader)?
+        }
+        Ok(meta) if meta.is_file() => open_to_read(sc).and_then(sha256_of_reader)?,
+        // Not an ordinary file: the write replaces it, as before.
+        Ok(_) => return Ok(()),
+        // Gone since it was read: the document's own rule, write it (our
+        // annotations are the only copy left).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let still_ours = match expected {
+        SidecarExpect::Sha(sha) => *sha == disk,
+        SidecarExpect::Absent => false,
+        SidecarExpect::Any => true,
+    };
+    if still_ours {
+        Ok(())
+    } else {
+        Err(CommandError::Conflict(disk))
+    }
 }
 
 // The app-state commands below write their file with an fsync (sidecar.rs),
@@ -404,6 +481,12 @@ pub async fn backup_corrupt_sidecar(md_path: String) -> Result<Option<String>, C
 }
 
 fn backup_corrupt_sidecar_blocking(md_path: String) -> Result<Option<String>, CommandError> {
+    set_aside_blocking(md_path, "corrupt")
+}
+
+/// Moves the annotations file aside as `<name>.<suffix>-<time>`, returning
+/// where it went (None: there was none any more).
+fn set_aside_blocking(md_path: String, suffix: &str) -> Result<Option<String>, CommandError> {
     let md = document_path(&md_path)?;
     let sc = sidecar_path_for(&md);
     let timestamp = std::time::SystemTime::now()
@@ -412,8 +495,9 @@ fn backup_corrupt_sidecar_blocking(md_path: String) -> Result<Option<String>, Co
         .unwrap_or(0);
     let mut backup = sc.clone();
     let backup_name = format!(
-        "{}.corrupt-{}",
+        "{}.{}-{}",
         sc.file_name().and_then(|n| n.to_str()).unwrap_or("sidecar.json"),
+        suffix,
         timestamp
     );
     backup.set_file_name(backup_name);
@@ -422,6 +506,13 @@ fn backup_corrupt_sidecar_blocking(md_path: String) -> Result<Option<String>, Co
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
     }
+}
+
+/// Sets the annotations file aside before this tab's version is written over
+/// it, after a conflict: the other program's version is kept, never lost.
+#[tauri::command]
+pub async fn set_aside_sidecar(md_path: String) -> Result<Option<String>, CommandError> {
+    on_blocking_thread(move || set_aside_blocking(md_path, "theirs")).await?
 }
 
 /// Writes edit-mode markdown and returns the sha256 of what was written.
@@ -911,7 +1002,7 @@ mod tests {
         let txt_sidecar = dir.path().join("notes.txt.remarkdown.json");
         fs::write(&txt_sidecar, b"{ corrupt").unwrap();
         let p = txt.to_string_lossy().into_owned();
-        assert!(matches!(write_sidecar_blocking(p.clone(), "{}".into()), Err(CommandError::Io(_))));
+        assert!(matches!(write_sidecar_blocking(p.clone(), "{}".into(), SidecarExpect::Any), Err(CommandError::Io(_))));
         assert_eq!(fs::read_to_string(&txt_sidecar).unwrap(), "{ corrupt");
         assert!(matches!(backup_corrupt_sidecar_blocking(p), Err(CommandError::Io(_))));
         assert!(txt_sidecar.exists());
@@ -921,8 +1012,110 @@ mod tests {
     fn write_sidecar_writes_next_to_a_document() {
         let dir = tempdir().unwrap();
         let md = dir.path().join("a.md");
-        write_sidecar_blocking(md.to_string_lossy().into_owned(), "{\"x\":1}".into()).unwrap();
+        let sha = write_sidecar_blocking(md.to_string_lossy().into_owned(), "{\"x\":1}".into(), SidecarExpect::Any).unwrap();
         assert_eq!(fs::read_to_string(dir.path().join("a.md.remarkdown.json")).unwrap(), "{\"x\":1}");
+        assert_eq!(sha, sha_of(b"{\"x\":1}"));
+    }
+
+    #[test]
+    fn write_sidecar_refuses_when_the_annotations_file_changed_on_disk() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        fs::write(&sc, b"theirs").unwrap();
+        let p = md.to_string_lossy().into_owned();
+        let err = write_sidecar_blocking(p.clone(), "mine".into(), SidecarExpect::Sha(sha_of(b"what I loaded"))).unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(ref disk) if *disk == sha_of(b"theirs")));
+        assert_eq!(fs::read_to_string(&sc).unwrap(), "theirs");
+        // With the sha it actually has, the write goes through.
+        let sha = write_sidecar_blocking(p, "mine".into(), SidecarExpect::Sha(sha_of(b"theirs"))).unwrap();
+        assert_eq!(fs::read_to_string(&sc).unwrap(), "mine");
+        assert_eq!(sha, sha_of(b"mine"));
+    }
+
+    #[test]
+    fn write_sidecar_with_an_expected_sha_creates_a_missing_file() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        write_sidecar_blocking(md.to_string_lossy().into_owned(), "{}".into(), SidecarExpect::Sha(sha_of(b"old"))).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("a.md.remarkdown.json")).unwrap(), "{}");
+    }
+
+    // The AI workflow: a tab opened with no annotations file, then an
+    // assistant writes one. Saving the tab's (empty) annotations over it
+    // would throw the assistant's work away.
+    #[test]
+    fn write_sidecar_refuses_a_file_that_appeared_since_none_was_seen() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        fs::write(&sc, b"theirs").unwrap();
+        let p = md.to_string_lossy().into_owned();
+        let err = write_sidecar_blocking(p.clone(), "mine".into(), SidecarExpect::Absent).unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(_)));
+        assert_eq!(fs::read_to_string(&sc).unwrap(), "theirs");
+        // With none there, as it saw, the write goes through.
+        fs::remove_file(&sc).unwrap();
+        write_sidecar_blocking(p, "mine".into(), SidecarExpect::Absent).unwrap();
+        assert_eq!(fs::read_to_string(&sc).unwrap(), "mine");
+    }
+
+    // A cloned repo keeps its links, and reading one that leaves this
+    // machine reaches the host (and may sign in to it): never followed.
+    #[cfg(unix)]
+    #[test]
+    fn write_sidecar_does_not_follow_a_link_into_net() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        std::os::unix::fs::symlink("/net/attacker.invalid/x.json", &sc).unwrap();
+        let err = write_sidecar_blocking(
+            md.to_string_lossy().into_owned(),
+            "{}".into(),
+            SidecarExpect::Absent,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(_)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn write_sidecar_does_not_follow_a_link_to_a_share() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        // .invalid never resolves, so a test that did follow it stays offline.
+        if std::os::windows::fs::symlink_file(Path::new(r"\\attacker.invalid\s\x.json"), &sc).is_err() {
+            return; // no right to make links here (Windows without Developer Mode)
+        }
+        let err = write_sidecar_blocking(
+            md.to_string_lossy().into_owned(),
+            "{}".into(),
+            SidecarExpect::Absent,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(_)));
+    }
+
+    #[test]
+    fn the_expected_sidecar_state_travels_as_the_frontend_writes_it() {
+        assert_eq!(serde_json::to_string(&SidecarExpect::Absent).unwrap(), "\"absent\"");
+        assert_eq!(serde_json::to_string(&SidecarExpect::Any).unwrap(), "\"any\"");
+        assert_eq!(serde_json::to_string(&SidecarExpect::Sha("ab".into())).unwrap(), "{\"sha\":\"ab\"}");
+    }
+
+    #[test]
+    fn read_document_reports_the_sidecars_sha() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        fs::write(&md, b"# hi\n").unwrap();
+        fs::write(dir.path().join("a.md.remarkdown.json"), b"{\"x\":1}").unwrap();
+        let result = read_document_blocking(md.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(result.sidecar_sha256.as_deref(), Some(sha_of(b"{\"x\":1}").as_str()));
+        // No sidecar, no sha.
+        let alone = dir.path().join("b.md");
+        fs::write(&alone, b"# b\n").unwrap();
+        assert_eq!(read_document_blocking(alone.to_string_lossy().into_owned()).unwrap().sidecar_sha256, None);
     }
 
     #[test]

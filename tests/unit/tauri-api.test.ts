@@ -117,10 +117,13 @@ describe('tauri-api wrapper', () => {
     expect(invoke).toHaveBeenCalledTimes(2); // both asked
   });
 
-  it('writeSidecar forwards mdPath and json', async () => {
-    vi.mocked(invoke).mockResolvedValue(undefined);
+  it('writeSidecar forwards mdPath, json and what it expects, and returns the new sha', async () => {
+    vi.mocked(invoke).mockResolvedValue('new-sha');
+    expect(await writeSidecar('/tmp/x.md', '{}', { sha: 'old-sha' })).toBe('new-sha');
+    expect(invoke).toHaveBeenCalledWith('write_sidecar', { mdPath: '/tmp/x.md', json: '{}', expected: { sha: 'old-sha' } });
+    // No expectation (a file never read, or one just set aside).
     await writeSidecar('/tmp/x.md', '{}');
-    expect(invoke).toHaveBeenCalledWith('write_sidecar', { mdPath: '/tmp/x.md', json: '{}' });
+    expect(invoke).toHaveBeenLastCalledWith('write_sidecar', { mdPath: '/tmp/x.md', json: '{}', expected: 'any' });
   });
 
   it('pushRecent returns the updated list', async () => {

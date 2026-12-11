@@ -1,10 +1,14 @@
 import { get, writable, type Writable } from 'svelte/store';
-import { writeSidecar, backupCorruptSidecar } from './tauri-api';
+import { activeModal, closeModal } from '../stores/modals';
+import { writeSidecar, backupCorruptSidecar, setAsideSidecar } from './tauri-api';
+import { askAboutNextSidecarConflict, askAboutSidecarConflict } from './sidecar-conflict';
 import { serializeSidecar } from './sidecar';
-import { doc } from '../stores/doc';
-import { annots } from '../stores/annots';
+import { doc, loadIntoSession } from '../stores/doc';
+import { annots, currentViewerRoot, resolvedAnnots } from '../stores/annots';
+import { linesOfRange, parseSrc, type Lines } from './source-lines';
+import { blockById } from './anchoring';
 import { getSettings } from '../stores/settings';
-import type { Sidecar } from './schema';
+import type { Annotation, Sidecar } from './schema';
 import { addToast } from '../stores/toasts';
 import { activeSession, type DocSession } from '../stores/sessions';
 import { onBeforeSwitch } from '../stores/tabs';
@@ -37,6 +41,35 @@ export function hasSaveFailed(session: DocSession): boolean {
   return saveFailed.has(session);
 }
 
+// The annotations, with the source lines each one covers now: a tool reading
+// the sidecar without the document open (an assistant, a script) can then
+// name the place. Only the active tab has its anchors resolved against the
+// page; a background tab keeps the lines it already had.
+function withLines(session: DocSession, list: Annotation[]): Annotation[] {
+  if (session !== get(activeSession)) return list;
+  const root = get(currentViewerRoot);
+  if (!root) return list;
+  const lines = new Map<string, Lines>();
+  for (const { annotation, range } of get(resolvedAnnots)) {
+    // Block-anchored drawings resolve without a text range: their block's
+    // own lines are the place (older drawings name it anchorBlock).
+    const shape = !range && annotation.type === 'drawing'
+      ? (annotation.shape as { anchor?: { blockId?: string }; anchorBlock?: string })
+      : null;
+    const blockId = shape ? (shape.anchor?.blockId ?? shape.anchorBlock) : undefined;
+    const block = blockId ? blockById(root, blockId) : null;
+    const found = range ? linesOfRange(range, root) : block ? parseSrc(block) : null;
+    if (found) lines.set(annotation.id, found);
+  }
+  // Kept for the rest: an annotation not in the resolved list may just not
+  // be resolved yet (or is orphaned), and an assistant's only locator must
+  // not be deleted on a guess.
+  return list.map((a) => {
+    const found = lines.get(a.id);
+    return found ? { ...a, lines: found } : a;
+  });
+}
+
 function sidecarFor(session: DocSession): { path: string; json: string } | null {
   const d = get(session.doc);
   if (!d) return null;
@@ -48,12 +81,23 @@ function sidecarFor(session: DocSession): { path: string; json: string } | null 
     _comment: `remarkdown annotations for: ${name}`,
     $schema: 'remarkdown/v1',
     document: { path: name, sha256: d.sha256, lastSeenBytes: d.bytes },
-    annotations: get(session.annots),
+    annotations: withLines(session, get(session.annots)),
   };
   return { path: d.path, json: serializeSidecar(sidecar) };
 }
 
-async function doSave(session: DocSession): Promise<void> {
+// Saves for one tab run one after another: two in flight would share the
+// version they expect, and the second would read the first's write as
+// someone else's change.
+const saveChains = new WeakMap<DocSession, Promise<unknown>>();
+
+function doSave(session: DocSession): Promise<void> {
+  const run = (saveChains.get(session) ?? Promise.resolve()).then(() => doSaveNow(session));
+  saveChains.set(session, run.catch(() => {}));
+  return run;
+}
+
+async function doSaveNow(session: DocSession): Promise<void> {
   const current = sidecarFor(session);
   if (!current) return;
   if (current.json === lastSerialized.get(session)) return;
@@ -90,13 +134,33 @@ async function doSave(session: DocSession): Promise<void> {
   let lastErr: unknown = null;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      await writeSidecar(current.path, current.json);
+      const written = await writeSidecar(current.path, current.json, session.sidecarExpect);
+      session.sidecarExpect = written ? { sha: written } : 'any';
       lastSerialized.set(session, current.json);
       saveFailed.delete(session);
       savedPulse.set(Date.now());
       persistentSaveError.set(null);
+      // The file on disk is ours again (the other version may have gone):
+      // nothing is left to decide.
+      if (session.sidecarConflict !== null) {
+        session.sidecarConflict = null;
+        const m = get(activeModal);
+        if (m?.kind === 'sidecar-conflict' && m.sessionId === session.id) closeModal();
+        askAboutNextSidecarConflict();
+      }
       return;
     } catch (err) {
+      // Another program changed the annotations file: retrying would overwrite
+      // it. The user chooses (reload, or nothing is written).
+      const diskSha = err && typeof err === 'object' && 'Conflict' in err
+        ? String((err as { Conflict: unknown }).Conflict)
+        : null;
+      if (diskSha !== null) {
+        session.sidecarConflict = diskSha;
+        persistentSaveError.set('Could not save annotations: the file changed on disk since it was opened.');
+        askAboutSidecarConflict(session);
+        return;
+      }
       lastErr = err;
       if (attempt < MAX_RETRIES) {
         await new Promise((resolve) => setTimeout(resolve, BACKOFF_MS[attempt]));
@@ -105,6 +169,44 @@ async function doSave(session: DocSession): Promise<void> {
   }
   saveFailed.add(session);
   persistentSaveError.set(`Could not save annotations: ${String(lastErr)}`);
+}
+
+export type SidecarChoice = 'keep' | 'theirs';
+
+// After a conflict: keep this tab's annotations (the other version is set
+// aside beside the document first, never deleted), or take the other one.
+export async function resolveSidecarConflict(session: DocSession, choice: SidecarChoice): Promise<void> {
+  const path = get(session.doc)?.path;
+  if (!path) return;
+  const m = get(activeModal);
+  if (m?.kind === 'sidecar-conflict' && m.sessionId === session.id) closeModal();
+  if (choice === 'theirs') {
+    // The flag is cleared by the load itself, once it has succeeded.
+    const ok = await loadIntoSession(session, path, { force: true, acceptSidecarDisk: true });
+    // The reloaded annotations are the file's: don't write them straight back
+    // (which would drop what the schema didn't keep).
+    if (ok) {
+      const now = sidecarFor(session);
+      if (now) lastSerialized.set(session, now.json);
+    }
+  } else {
+    try {
+      await setAsideSidecar(path);
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not set the other version aside: ${String(e)}` });
+      return;
+    }
+    // Set aside: nothing is there now.
+    session.sidecarExpect = 'absent';
+    session.sidecarConflict = null;
+    persistentSaveError.set(null);
+    // The annotations may be exactly what was last written (the user added and
+    // removed a note): the "nothing changed" shortcut must not skip the write,
+    // or the set-aside version would be the only one left on disk.
+    lastSerialized.delete(session);
+    await doSave(session);
+  }
+  askAboutNextSidecarConflict();
 }
 
 // Write the pending save now (or, with nothing pending, the active tab).

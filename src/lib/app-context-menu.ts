@@ -60,6 +60,8 @@ export interface MenuActions {
   redo: () => void;
   copySpot: (spot: string) => void;
   goTo: () => void;
+  // Copies the passage, its place and its notes as a prompt for an assistant.
+  copyForAi: () => void;
 }
 
 // What a click on `target` is about.
@@ -112,6 +114,7 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   if (ctx.readerMode) {
     const items: ContextMenuEntry[] = [];
     if (ctx.hasSelection) items.push({ label: 'Copy', hint: formatShortcut('Ctrl+C'), onSelect: a.copy });
+    if (ctx.path) items.push({ label: 'Copy for AI', onSelect: a.copyForAi });
     items.push(...copySpot);
     if (items.length) items.push(sep);
     items.push({ label: 'Leave reader mode', hint: 'Esc', onSelect: a.leaveReader });
@@ -135,6 +138,7 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
   if (ctx.hasSelection) {
     return [
       { label: 'Copy', hint: formatShortcut('Ctrl+C'), onSelect: a.copy },
+      { label: 'Copy for AI', onSelect: a.copyForAi },
       ...copySpot,
       sep,
       { label: 'Highlight', onSelect: a.highlight },
@@ -155,6 +159,7 @@ export function menuFor(ctx: ClickContext, a: MenuActions): ContextMenuEntry[] |
     const path = ctx.path;
     // Not while editing: the editor isn't the page the lines are counted on.
     if (!ctx.editMode) items.push({ label: 'Go to…', hint: formatShortcut('Ctrl+G'), onSelect: a.goTo });
+    if (!ctx.editMode) items.push({ label: 'Copy for AI', onSelect: a.copyForAi });
     items.push(
       sep,
       { label: 'Show in folder', onSelect: () => a.showInFolder(path) },

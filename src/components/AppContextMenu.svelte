@@ -9,12 +9,13 @@
   import { readerMode, exitReaderMode, toggleReaderMode } from '../stores/reader-mode';
   import { toggleEditMode } from '../stores/edit-mode';
   import { doc } from '../stores/doc';
-  import { currentViewerRoot } from '../stores/annots';
+  import { currentViewerRoot, resolvedAnnots } from '../stores/annots';
   import { highlightSelection } from '../lib/highlight-selection';
   import { addNoteForSelection } from '../lib/note-actions';
   import { showInFolder, copyPath } from '../lib/file-actions';
   import { goToFragment } from '../lib/place';
-  import { linesOf, linesOfRange, formatSpot } from '../lib/source-lines';
+  import { linesOf, linesOfRange, formatSpot, type Lines } from '../lib/source-lines';
+  import { buildAiPrompt, type AiNote } from '../lib/ai-prompt';
   import { editMode } from '../stores/edit-mode';
   import { goToOpen } from '../stores/go-to';
   import { addToast } from '../stores/toasts';
@@ -26,6 +27,8 @@
   // What the menu acts on: the field or editor clicked, and the selection
   // as it was (opening the menu takes focus away).
   let target: HTMLElement | null = null;
+  // The element actually clicked (inside the page), for "what is under here".
+  let clickedEl: Element | null = null;
   let fieldSelection: [number, number] | null = null;
   let savedRange: Range | null = null;
 
@@ -54,6 +57,55 @@
       sel?.removeAllRanges();
       sel?.addRange(savedRange);
     }
+  }
+
+  // The passage the menu was opened on: the selected words (or nothing), the
+  // lines they cover, and the block's text around them.
+  function passage(article: HTMLElement): { selected: string; lines: Lines | null; context: string } {
+    // The saved range may have been re-rendered away since the menu opened;
+    // and the live selection only counts when it is inside the article (one
+    // in a field or panel would be quoted as if it were the passage).
+    const range = savedRange && article.contains(savedRange.startContainer) ? savedRange : null;
+    const live = window.getSelection();
+    const liveInside = live && live.rangeCount > 0 && article.contains(live.getRangeAt(0).startContainer)
+      ? live.toString()
+      : '';
+    const selected = range ? range.toString() : liveInside;
+    const lines = range && !range.collapsed
+      ? linesOfRange(range, article)
+      : linesOf(clickedEl ?? range?.startContainer ?? null, article);
+    const node: Node | null = range?.startContainer ?? clickedEl;
+    const el = node instanceof Element ? node : (node?.parentElement ?? null);
+    const block = el?.closest('[data-block-id]');
+    const context = block && article.contains(block) ? (block.textContent ?? '').replace(/\s+/g, ' ').trim() : '';
+    return { selected, lines, context };
+  }
+
+  // The annotations already on those lines (all of them when there are no
+  // lines to go by), with the notes' own words.
+  function notesOn(article: HTMLElement, lines: Lines | null): AiNote[] {
+    const out: AiNote[] = [];
+    for (const { annotation, range } of get(resolvedAnnots)) {
+      if (!range) continue;
+      const at = linesOfRange(range, article);
+      // Asked about specific lines: one that can't be placed might be
+      // anywhere, so it isn't listed as being here.
+      if (lines && !at) continue;
+      if (lines && at && (at[0] > lines[1] || at[1] < lines[0])) continue;
+      const body =
+        annotation.type === 'note'
+          ? annotation.body
+          : annotation.type === 'highlight'
+            ? `“${annotation.anchor.text}”`
+            : `drawing (${annotation.shape.kind})`;
+      out.push({
+        kind: annotation.type,
+        // A prompt is no place for a whole essay.
+        body: body.length > 500 ? `${body.slice(0, 500)}…` : body,
+        lines: at,
+      });
+    }
+    return out;
   }
 
   async function copyText(text: string): Promise<void> {
@@ -122,6 +174,14 @@
     },
     copySpot: (spot) => { void copyText(spot).then(() => addToast({ kind: 'info', message: `Copied ${spot}` })); },
     goTo: () => goToOpen.set(true),
+    copyForAi: () => {
+      const article = get(currentViewerRoot);
+      const d = get(doc);
+      if (!article || !d) return;
+      const { selected, lines, context } = passage(article);
+      const prompt = buildAiPrompt({ path: d.path, lines, selected, context, notes: notesOn(article, lines) });
+      void copyText(prompt).then(() => addToast({ kind: 'info', message: 'Copied context for an assistant.' }));
+    },
   };
 
   // Where on the page the click (or the selection) is, as `path:4-6`: what
@@ -141,6 +201,7 @@
     // Never the browser's own menu.
     e.preventDefault();
     const { kind, el, href } = classify(e.target as Element | null);
+    clickedEl = e.target instanceof Element ? e.target : null;
     target = el instanceof HTMLElement ? el : null;
     fieldSelection = null;
     savedRange = null;

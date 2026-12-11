@@ -11,6 +11,7 @@ export type ModalState =
   | { kind: 'confirm-clear-annots' }
   | { kind: 'check-update' }
   | { kind: 'edit-conflict'; sessionId: string }
+  | { kind: 'sidecar-conflict'; sessionId: string }
   | { kind: 'onboarding' }
   | { kind: 'whats-new' };
 
