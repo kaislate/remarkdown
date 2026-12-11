@@ -13,12 +13,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::commands::CommandError;
+use crate::error::CommandError;
 
 /// Every extension a document may have: the ones we register (EXTS), then
 /// the ones the text/markdown MIME type and the Markdown UTI also cover,
 /// which the desktop hands us on a double-click too.
 pub const DOCUMENT_EXTS: [&str; 6] = ["md", "markdown", "mkd", "mdown", "mkdn", "mdwn"];
+
+/// The extensions the installers register (tauri.conf.json's file
+/// associations, and default_app.rs on Windows): the first two above.
+pub const EXTS: [&str; 2] = ["md", "markdown"];
 
 /// True for an absolute path to a file remarkdown opens: one ending in a
 /// document extension, in any case. A relative path would resolve against
@@ -130,7 +134,6 @@ pub fn document_path(path: &str) -> Result<PathBuf, CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::default_app::EXTS;
 
     fn abs(name: &str) -> PathBuf {
         std::env::temp_dir().join(name)

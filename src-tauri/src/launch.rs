@@ -76,7 +76,7 @@ pub fn split_place(arg: &str) -> (&str, Option<(u32, u32)>) {
 
 fn has_document_extension(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    crate::doc_paths::DOCUMENT_EXTS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))
+    remarkdown::doc_paths::DOCUMENT_EXTS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
 /// A line number: one to seven digits, not zero.

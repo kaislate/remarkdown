@@ -2,27 +2,24 @@
 
 mod appimage;
 mod asset_protocol;
-mod cli;
 mod commands;
 mod default_app;
 mod desktop_env;
-mod doc_paths;
 mod fresh_start;
 mod launch;
 mod linux_gpu;
 #[cfg(target_os = "macos")]
 mod mac;
-mod mcp;
 mod navigation;
 mod reading_progress;
 mod recent;
 mod session_file;
 mod settings;
 mod shell;
-mod sidecar;
 mod startup_trace;
 mod welcome;
 
+use remarkdown::cli;
 use tauri::Manager;
 
 // An AppImage isn't registered with the desktop the way the rpm is, so on first

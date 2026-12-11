@@ -37,7 +37,7 @@ fn load(app: &tauri::AppHandle) -> Result<RecentFile, crate::commands::CommandEr
 fn save(app: &tauri::AppHandle, r: &RecentFile) -> Result<(), crate::commands::CommandError> {
     let p = recent_path(app)?;
     let json = serde_json::to_string_pretty(r).map_err(|e| crate::commands::CommandError::Io(e.to_string()))?;
-    crate::sidecar::atomic_write(&p, json.as_bytes()).map_err(|e| crate::commands::CommandError::Io(e.to_string()))?;
+    remarkdown::sidecar::atomic_write(&p, json.as_bytes()).map_err(|e| crate::commands::CommandError::Io(e.to_string()))?;
     Ok(())
 }
 

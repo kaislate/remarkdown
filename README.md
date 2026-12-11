@@ -262,13 +262,17 @@ remarkdown is made to work alongside an assistant, in both directions:
 
 **From a terminal or an IDE**
 
+The console build is `remarkdown-cli` (built beside the app; the desktop
+`remarkdown` takes the same flags when its output is redirected, but Windows
+shells don't wait for a GUI app):
+
 ```bash
-remarkdown --annotations notes.md          # what's marked, one line each
-remarkdown --annotations notes.md --json   # with lines, status, tags, text...
-remarkdown --mcp                           # MCP server on stdin/stdout
+remarkdown-cli --annotations notes.md          # what's marked, one line each
+remarkdown-cli --annotations notes.md --json   # with lines, status, tags, text…
+remarkdown-cli --mcp                          # MCP server on stdin/stdout
 ```
 
-`--mcp` speaks the Model Context Protocol over stdio - no port, no network, the IDE that launched it owns the connection - and offers `read_annotations`, `add_note` and `set_note_status`. Point your IDE's MCP configuration at the remarkdown binary with the `--mcp` argument.
+`--mcp` speaks the Model Context Protocol over stdio - no port, no network, the IDE that launched it owns the connection - and offers `read_annotations`, `add_note` and `set_note_status`. Point your IDE's MCP configuration at the `remarkdown-cli` binary with the `--mcp` argument.
 
 ---
 
