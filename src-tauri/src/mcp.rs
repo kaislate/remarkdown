@@ -24,7 +24,7 @@ fn tools() -> Value {
             "description": "Read the highlights, re.marks (margin notes) and drawings on a Markdown document, with their source lines and status.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "path": { "type": "string", "description": "Absolute path of the Markdown document" } },
+                "properties": { "path": { "type": "string", "description": "Path of the Markdown document (absolute, or from the server's working directory)" } },
                 "required": ["path"]
             }
         },
@@ -61,8 +61,19 @@ fn tools() -> Value {
 /// One request (or notification) in, one response out: None for a
 /// notification, which has no id to answer.
 pub fn handle(msg: &Value) -> Option<Value> {
-    let method = msg.get("method")?.as_str()?;
+    if !msg.is_object() {
+        return Some(json!({
+            "jsonrpc": "2.0", "id": null,
+            "error": { "code": -32600, "message": "invalid request: not an object" },
+        }));
+    }
     let id = msg.get("id").cloned();
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        return id.map(|id| json!({
+            "jsonrpc": "2.0", "id": id,
+            "error": { "code": -32600, "message": "invalid request: no method" },
+        }));
+    };
     let reply = |result: Value| id.clone().map(|id| json!({ "jsonrpc": "2.0", "id": id, "result": result }));
     let error = |code: i64, message: String| {
         id.clone()
@@ -70,8 +81,12 @@ pub fn handle(msg: &Value) -> Option<Value> {
     };
     match method {
         "initialize" => reply(json!({
-            // The client's own proposal is echoed, as MCP asks.
-            "protocolVersion": msg.pointer("/params/protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
+            // The client's own proposal is echoed, as MCP asks (a version
+            // we know of, at least).
+            "protocolVersion": msg
+                .pointer("/params/protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "remarkdown", "version": env!("CARGO_PKG_VERSION") },
         })),
@@ -93,6 +108,10 @@ pub fn handle(msg: &Value) -> Option<Value> {
 }
 
 fn call(name: &str, args: &Value) -> Result<String, String> {
+    // The tool first: a name we don't know is not a missing path.
+    if !matches!(name, "read_annotations" | "add_note" | "set_note_status") {
+        return Err(format!("unknown tool: {name}"));
+    }
     let path = args.get("path").and_then(Value::as_str).ok_or("path is needed")?;
     match name {
         "read_annotations" => {
@@ -153,11 +172,21 @@ fn io_message(e: crate::commands::CommandError) -> String {
 }
 
 // Reads the document's annotations, lets `f` change them, writes them back
-// (atomically). The document's own sha and size are kept current, as the app
-// does when it saves.
+// (atomically, and only if the file is still the one read). The document's
+// own sha and size are kept current, as the app does when it saves.
 fn change(path: &str, f: impl FnOnce(&mut Vec<Value>) -> Result<(), String>) -> Result<(), String> {
-    let read = crate::commands::read_document_blocking(path.to_string()).map_err(io_message)?;
-    let name = read.path.split(['\\', '/']).last().unwrap_or(&read.path).to_string();
+    let path = crate::cli::resolve_document(path)?;
+    let read = crate::commands::read_document_blocking(path.clone()).map_err(io_message)?;
+    // A file that can't be read is not an empty one: writing here would
+    // replace annotations this server never saw.
+    if read.sidecar_unreadable {
+        return Err("the annotations file can't be read (not text, too large, or not an ordinary file); open the document in remarkdown to back it up first".into());
+    }
+    let expected = match &read.sidecar_sha256 {
+        Some(sha) => crate::commands::SidecarExpect::Sha(sha.clone()),
+        None => crate::commands::SidecarExpect::Absent,
+    };
+    let name = read.path.split(|c| c == '\\' || c == '/').last().unwrap_or(&read.path).to_string();
     let mut sidecar: Value = match &read.sidecar_raw {
         Some(raw) => serde_json::from_str(raw).map_err(|e| format!("the annotations file is not JSON: {e}"))?,
         None => json!({
@@ -180,8 +209,19 @@ fn change(path: &str, f: impl FnOnce(&mut Vec<Value>) -> Result<(), String>) -> 
         return Err(format!("that would be more than {MAX_ANNOTATIONS} annotations"));
     }
     let json = serde_json::to_string_pretty(&sidecar).map_err(|e| e.to_string())? + "\n";
-    crate::sidecar::atomic_write_user_file(std::path::Path::new(&format!("{}.remarkdown.json", read.path)), json.as_bytes())
-        .map_err(|e| e.to_string())
+    // The app refuses a sidecar over its limit whole; never write one.
+    if json.len() as u64 > crate::commands::SIDECAR_LIMIT {
+        return Err("that would make the annotations file too large for remarkdown to open".into());
+    }
+    // Through the app's own guarded write: it refuses with Conflict if the
+    // file changed since the read above (the running app saved meanwhile).
+    crate::commands::write_sidecar_blocking(path, json, expected).map_err(|e| match e {
+        crate::commands::CommandError::Conflict(_) => {
+            "the annotations file changed while this was being written; read it again and retry".to_string()
+        }
+        other => io_message(other),
+    })?;
+    Ok(())
 }
 
 // A unique id: time in ms, this process, and a counter (the app only needs
@@ -218,28 +258,73 @@ fn now_iso() -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
+/// One line, at most `max` bytes: the rest of a longer line is read and
+/// dropped (`true` says so). None at the end of input. A client that sends
+/// one gigantic line can't make the server hold it.
+fn read_line_capped(r: &mut impl std::io::BufRead, max: usize) -> std::io::Result<Option<(Vec<u8>, bool)>> {
+    let mut out = Vec::new();
+    let mut too_long = false;
+    loop {
+        let available = r.fill_buf()?;
+        if available.is_empty() {
+            return Ok(if out.is_empty() && !too_long { None } else { Some((out, too_long)) });
+        }
+        let (take, done) = match available.iter().position(|b| *b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (available.len(), false),
+        };
+        if !too_long {
+            if out.len() + take > max {
+                too_long = true;
+            } else {
+                out.extend_from_slice(&available[..take]);
+            }
+        }
+        r.consume(take);
+        if done {
+            return Ok(Some((out, too_long)));
+        }
+    }
+}
+
+fn write_reply(out: &mut impl std::io::Write, reply: &Value) -> std::io::Result<()> {
+    serde_json::to_writer(&mut *out, reply)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
 /// The stdio loop: a line in, a line out, until stdin closes.
 pub fn serve() -> i32 {
-    use std::io::{BufRead, Write};
+    const MAX_LINE: usize = 8 * 1024 * 1024;
     let stdin = std::io::stdin();
+    let mut input = stdin.lock();
     let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => handle(&msg),
-            Err(e) => Some(json!({
+    loop {
+        let (line, too_long) = match read_line_capped(&mut input, MAX_LINE) {
+            Ok(Some(v)) => v,
+            Ok(None) => break,
+            Err(_) => return 1,
+        };
+        let parse_error = |message: String| {
+            Some(json!({
                 "jsonrpc": "2.0", "id": null,
-                "error": { "code": -32700, "message": format!("parse error: {e}") },
-            })),
+                "error": { "code": -32700, "message": message },
+            }))
+        };
+        let reply = if too_long {
+            parse_error(format!("a message is over {MAX_LINE} bytes"))
+        } else {
+            match std::str::from_utf8(&line) {
+                Ok(text) if text.trim().is_empty() => continue,
+                Ok(text) => match serde_json::from_str::<Value>(text) {
+                    Ok(msg) => handle(&msg),
+                    Err(e) => parse_error(format!("parse error: {e}")),
+                },
+                Err(_) => parse_error("a message is not UTF-8".into()),
+            }
         };
         let Some(reply) = reply else { continue };
-        if serde_json::to_writer(&mut out, &reply).is_err() {
-            return 1;
-        }
-        if out.write_all(b"\n").and_then(|_| out.flush()).is_err() {
+        if write_reply(&mut out, &reply).is_err() {
             return 1;
         }
     }
@@ -332,6 +417,52 @@ mod tests {
         assert_eq!(r["result"]["isError"], true);
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no annotation"));
         assert!(r.get("error").is_none());
+    }
+
+    #[test]
+    fn an_unknown_tool_says_so_without_a_path() {
+        let r = request(json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nope","arguments":{}}})).unwrap();
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("unknown tool"));
+    }
+
+    #[test]
+    fn an_invalid_request_is_answered() {
+        let not_an_object = handle(&json!([1, 2])).unwrap();
+        assert_eq!(not_an_object["error"]["code"], -32600);
+        let no_method = handle(&json!({"jsonrpc":"2.0","id":3})).unwrap();
+        assert_eq!(no_method["id"], 3);
+        assert_eq!(no_method["error"]["code"], -32600);
+    }
+
+    // The annotations file exists but can't be read (a folder, here): it is
+    // never replaced with a fresh one.
+    #[test]
+    fn an_unreadable_sidecar_is_not_overwritten() {
+        let (dir, path) = doc_with_sidecar();
+        let sc = dir.path().join("a.md.remarkdown.json");
+        std::fs::create_dir(&sc).unwrap();
+        let r = request(json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{
+            "name":"add_note","arguments":{"path":path,"text":"The words.","body":"x"}
+        }})).unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        assert!(std::fs::metadata(&sc).unwrap().is_dir());
+    }
+
+    #[test]
+    fn an_over_long_line_is_dropped_whole() {
+        let mut input = std::io::Cursor::new(vec![b'x'; 1000]);
+        let (line, too_long) = read_line_capped(&mut input, 100).unwrap().unwrap();
+        assert!(too_long);
+        assert!(line.len() <= 100);
+        // The rest was read and dropped, not left for the next round.
+        assert!(read_line_capped(&mut input, 100).unwrap().is_none());
+    }
+
+    #[test]
+    fn ordinary_lines_come_back_whole() {
+        let mut input = std::io::Cursor::new(b"one\ntwo".to_vec());
+        assert_eq!(read_line_capped(&mut input, 100).unwrap().unwrap(), (b"one\n".to_vec(), false));
+        assert_eq!(read_line_capped(&mut input, 100).unwrap().unwrap(), (b"two".to_vec(), false));
     }
 
     #[test]

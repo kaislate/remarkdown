@@ -77,6 +77,11 @@ fn user_file_mode(target: &Path, dir: &Path) -> Option<u32> {
         Ok(meta) if meta.is_file() => Some(bits(&meta)),
         Ok(meta) if meta.file_type().is_symlink() => {
             let new = new_file_mode(dir)?;
+            // Never reach into a link that leaves this machine: the target's
+            // metadata could wait on a stalled share (and sign in to it).
+            if crate::asset_protocol::links_off_this_machine(target) {
+                return Some(new);
+            }
             match std::fs::metadata(target) {
                 Ok(led_to) if led_to.is_file() => Some(new & bits(&led_to)),
                 _ => Some(new),

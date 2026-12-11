@@ -38,16 +38,26 @@ Annotations live beside the document in <file>.md.remarkdown.json.";
 pub fn parse(args: &[String]) -> Result<Mode, String> {
     let mut mode = Mode::Gui;
     let mut json = false;
+    let mut literal = false;
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
+        let arg = args[i].as_str();
+        // After `--`, everything is a path (even something starting with -).
+        if literal {
+            i += 1;
+            continue;
+        }
+        match arg {
+            "--" => literal = true,
             "--help" | "-h" => return Ok(Mode::Help),
             "--version" | "-V" => return Ok(Mode::Version),
             "--json" => json = true,
             "--mcp" => mode = Mode::Mcp,
             "--annotations" => {
+                // The next word is the document, not another flag.
                 let path = args
                     .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
                     .ok_or_else(|| "--annotations needs a document".to_string())?;
                 mode = Mode::Annotations { path: path.clone(), json };
                 i += 1;
@@ -62,7 +72,26 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
         // --json may come after the path.
         return Ok(Mode::Annotations { path, json });
     }
+    if json {
+        return Err("--json only goes with --annotations".into());
+    }
     Ok(mode)
+}
+
+/// What may go to a terminal as it is: control characters (and the bidi
+/// overrides) from a document's annotations could otherwise move the cursor
+/// or reorder the line around it.
+fn printable(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            let bidi = ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c);
+            if c.is_control() || bidi {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 pub fn describe(ann: &Value) -> String {
@@ -96,29 +125,60 @@ pub fn describe(ann: &Value) -> String {
         body.replace('\n', " "),
     ]
     .into_iter()
+    .map(|s| printable(&s))
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join("  ")
+}
+
+/// The document a CLI or MCP path names, absolute and local. Relative paths
+/// are taken from the working directory (the app's own commands only ever get
+/// absolute ones from the webview, which never means anything else), and a
+/// path on another machine is refused before anything looks at it: reading
+/// one makes Windows sign in to it.
+pub fn resolve_document(path: &str) -> Result<String, String> {
+    let p = std::path::PathBuf::from(path);
+    let p = if p.is_absolute() {
+        p
+    } else {
+        std::env::current_dir().unwrap_or_default().join(p)
+    };
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(pre)) = p.components().next() {
+        use std::path::Prefix::{UNC, VerbatimUNC};
+        if matches!(pre.kind(), UNC(..) | VerbatimUNC(..)) {
+            return Err(format!("{} is on another machine: not opened here", p.display()));
+        }
+    }
+    if crate::asset_protocol::is_automount_path(&p.to_string_lossy()) {
+        return Err(format!("{} is an automounted folder: not opened here", p.display()));
+    }
+    Ok(p.to_string_lossy().into_owned())
 }
 
 /// What `--annotations` prints for one document: its path and every
 /// annotation (the fields an assistant cares about; anything else stays in
 /// the file).
 pub fn summary_of(path: &str) -> Result<Value, String> {
-    let read = crate::commands::read_document_blocking(path.to_string())
+    let path = resolve_document(path)?;
+    let read = crate::commands::read_document_blocking(path)
         .map_err(|e| match e {
             CommandError::Io(m) => m,
             other => format!("{other}"),
         })?;
+    // A file that will never load is not an empty one: saying nothing is
+    // marked would hide annotations that are there.
+    if read.sidecar_unreadable {
+        return Err("the annotations file can't be read (not text, too large, or not an ordinary file); open the document in remarkdown to back it up".into());
+    }
     let parsed: Value = match &read.sidecar_raw {
         Some(raw) => serde_json::from_str(raw).map_err(|e| format!("the annotations file is not JSON: {e}"))?,
         None => json!({ "annotations": [] }),
     };
-    let empty = Vec::new();
     let list = parsed
         .get("annotations")
         .and_then(Value::as_array)
-        .unwrap_or(&empty)
+        .ok_or("the annotations file has no annotations list")?
         .iter()
         .map(|a| {
             let mut out = serde_json::Map::new();
@@ -182,7 +242,7 @@ pub fn run(mode: Mode) -> i32 {
 /// or when there is no console to attach to (started from Explorer).
 #[cfg(windows)]
 pub fn attach_console() {
-    use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         OPEN_EXISTING,
@@ -191,30 +251,43 @@ pub fn attach_console() {
         AttachConsole, GetStdHandle, SetStdHandle, ATTACH_PARENT_PROCESS, STD_ERROR_HANDLE,
         STD_OUTPUT_HANDLE,
     };
+    let valid = |h: *mut std::ffi::c_void| !h.is_null() && h != INVALID_HANDLE_VALUE;
+    let open = |name: &str, access: u32| {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            )
+        }
+    };
     unsafe {
+        let (out, err) = (GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE));
         // An IDE or a shell redirect gave us a pipe or a file already.
-        let out = GetStdHandle(STD_OUTPUT_HANDLE);
-        if !out.is_null() && out != INVALID_HANDLE_VALUE {
+        if valid(out) && valid(err) {
             return;
         }
-        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
-            return;
+        // The terminal that started us, if there is one. Otherwise (Explorer,
+        // Task Scheduler) output goes to NUL: with no console, a print would
+        // fail, and the release build aborts on a panic.
+        let target = if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            open("CONOUT$", FILE_GENERIC_READ | FILE_GENERIC_WRITE)
+        } else {
+            open("NUL", FILE_GENERIC_WRITE)
+        };
+        if valid(target) {
+            if !valid(out) {
+                SetStdHandle(STD_OUTPUT_HANDLE, target);
+            }
+            if !valid(err) {
+                SetStdHandle(STD_ERROR_HANDLE, target);
+            }
         }
-        let name: Vec<u16> = "CONOUT$\0".encode_utf16().collect();
-        let h = CreateFileW(
-            name.as_ptr(),
-            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            0,
-            std::ptr::null_mut(),
-        );
-        if h != INVALID_HANDLE_VALUE {
-            SetStdHandle(STD_OUTPUT_HANDLE, h);
-            SetStdHandle(STD_ERROR_HANDLE, h);
-        }
-        let _ = GetLastError(); // CreateFileW's error, if it failed, is not ours to clear
     }
 }
 
@@ -282,6 +355,41 @@ mod tests {
         assert!(summary["annotations"][0].get("somethingElse").is_none());
         let line = describe(&summary["annotations"][0]);
         assert_eq!(line, "line 1  re.mark  open  look here");
+    }
+
+    #[test]
+    fn a_relative_path_is_made_absolute() {
+        let got = resolve_document("some/relative/a.md").unwrap();
+        assert!(std::path::Path::new(&got).is_absolute());
+        assert!(got.ends_with("a.md"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_on_another_machine_is_refused() {
+        assert!(resolve_document(r"\\attacker.example\s\x.md").is_err());
+        assert!(resolve_document(r"C:\Users\me\x.md").is_ok());
+    }
+
+    // A file that will never load is not an empty one: saying "nothing
+    // marked" would hide the annotations that are in it.
+    #[test]
+    fn an_unreadable_annotations_file_is_an_error_not_an_empty_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        std::fs::write(&md, b"# a\n").unwrap();
+        std::fs::create_dir(dir.path().join("a.md.remarkdown.json")).unwrap();
+        let err = summary_of(&md.to_string_lossy()).unwrap_err();
+        assert!(err.contains("can't be read"), "{err}");
+    }
+
+    #[test]
+    fn control_characters_from_a_document_do_not_reach_the_terminal() {
+        let ann = json!({ "type": "note", "body": "a\u{1b}[31mb\u{202e}c" });
+        let line = describe(&ann);
+        assert!(!line.contains('\u{1b}'), "{line:?}");
+        assert!(!line.contains('\u{202e}'), "{line:?}");
+        assert!(line.contains('a'), "{line:?}");
     }
 
     #[test]
