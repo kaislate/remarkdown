@@ -8,7 +8,8 @@
   import { activeModal, closeModal, openModal } from '../stores/modals';
   import { settings, resetSettings } from '../stores/settings';
   import { addToast } from '../stores/toasts';
-  import { defaultAppStatus, makeDefaultApp, type DefaultAppStatus } from '../lib/tauri-api';
+  import { defaultAppStatus, downloadCli, makeDefaultApp, type DefaultAppStatus } from '../lib/tauri-api';
+  import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { OPTIONS, SECTIONS, searchOptions, type OptionDef, type SectionId } from '../lib/settings-catalog';
   import OptionCard from './settings/OptionCard.svelte';
 
@@ -39,6 +40,37 @@
       defaultApp = null;
     }
   }
+
+  // The console CLI (headless commands + MCP server): downloaded from the
+  // app's own release when asked, then shown where it went.
+  let cliPath = $state<string | null>(null);
+  let cliBusy = $state(false);
+
+  async function getCli() {
+    if (cliBusy) return;
+    cliBusy = true;
+    try {
+      cliPath = (await downloadCli()).path;
+      addToast({ kind: 'info', message: 'Command-line tools saved.' });
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not get the command-line tools: ${String(e)}` });
+    } finally {
+      cliBusy = false;
+    }
+  }
+
+  async function copyText(text: string, what: string) {
+    try {
+      await writeText(text);
+      addToast({ kind: 'info', message: `${what} copied.` });
+    } catch {
+      addToast({ kind: 'error', message: "Couldn't copy." });
+    }
+  }
+
+  // What an AI IDE needs to start the MCP server.
+  const mcpConfig = (path: string) =>
+    JSON.stringify({ mcpServers: { remarkdown: { command: path, args: ['--mcp'] } } }, null, 2);
 
   const isOpen = $derived($activeModal?.kind === 'settings');
 
@@ -156,9 +188,26 @@
                 <div class="about-row">
                   <div>
                     <div class="about-title">What's new in {WHATS_NEW_VERSION}</div>
-                    <p class="about-desc">Opening documents right where you're pointed, Go to…, Copy link to this spot, and line numbers on hover.</p>
+                    <p class="about-desc">Faster opening and scrolling, maths and code colouring only when a document needs them, and tabs that sleep when you're not using them.</p>
                   </div>
                   <button class="action" onclick={() => openModal({ kind: 'whats-new' })}>Show me…</button>
+                </div>
+                <div class="about-row">
+                  <div>
+                    <div class="about-title">Command-line & AI tools</div>
+                    <p class="about-desc">
+                      Open annotations from a terminal, or let an AI assistant read and answer them through MCP.
+                      {#if cliPath}<span class="cli-path">{cliPath}</span>{/if}
+                    </p>
+                  </div>
+                  {#if cliPath}
+                    <div class="about-actions">
+                      <button class="action" onclick={() => cliPath && copyText(mcpConfig(cliPath), 'MCP configuration')}>Copy MCP config</button>
+                      <button class="action subtle" onclick={() => cliPath && copyText(cliPath, 'Path')}>Copy path</button>
+                    </div>
+                  {:else}
+                    <button class="action" onclick={getCli} disabled={cliBusy}>{cliBusy ? 'Downloading…' : 'Download'}</button>
+                  {/if}
                 </div>
                 <div class="about-row">
                   <div>
@@ -337,6 +386,15 @@
   .action:hover { filter: brightness(1.12); }
   .action.subtle { background: transparent; border-color: var(--glass-border); color: var(--fg-1); }
   .about { display: flex; flex-direction: column; gap: 10px; }
+  .about-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .cli-path {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    word-break: break-all;
+    color: var(--fg-0);
+  }
   .about-row {
     display: flex;
     align-items: center;

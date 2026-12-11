@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addon;
 mod appimage;
 mod asset_protocol;
 mod commands;
@@ -193,6 +194,7 @@ fn main() {
             shell::reveal_in_folder,
             shell::open_external,
             desktop_env::desktop_env,
+            addon::download_cli,
             startup_trace::startup_trace,
         ])
         .build(tauri::generate_context!())
