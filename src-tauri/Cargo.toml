@@ -21,7 +21,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-clipboard-manager = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 directories = "6"
@@ -32,12 +32,12 @@ percent-encoding = "2"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.56"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # A named pipe for the tests that check the file commands refuse one.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Pipes"] }
+windows-sys = { version = "0.101", features = ["Win32_Security", "Win32_System_Pipes"] }
 
 [features]
 default = ["custom-protocol"]
