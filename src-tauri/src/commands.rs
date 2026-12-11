@@ -183,7 +183,7 @@ fn read_document_bytes(md_path: &Path) -> Result<Vec<u8>, CommandError> {
     }
 }
 
-fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandError> {
+pub(crate) fn read_document_blocking(path: String) -> Result<ReadDocumentResult, CommandError> {
     let md_path = document_path(&path)?;
     check_readable(&md_path, is_document_path)?;
     let bytes = read_document_bytes(&md_path)?;

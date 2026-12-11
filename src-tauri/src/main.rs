@@ -2,6 +2,7 @@
 
 mod appimage;
 mod asset_protocol;
+mod cli;
 mod commands;
 mod default_app;
 mod desktop_env;
@@ -11,6 +12,7 @@ mod launch;
 mod linux_gpu;
 #[cfg(target_os = "macos")]
 mod mac;
+mod mcp;
 mod navigation;
 mod reading_progress;
 mod recent;
@@ -56,6 +58,29 @@ fn integrate_appimage() {
 }
 
 fn main() {
+    // Headless modes (a terminal asking about annotations, an IDE's MCP
+    // server) never start a window.
+    let argv: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    match cli::parse(&argv[1..]) {
+        Ok(cli::Mode::Gui) => {}
+        Ok(mode) => {
+            // A text answer goes to the terminal that started us; an MCP
+            // server already has the pipes its IDE gave it.
+            #[cfg(windows)]
+            if !matches!(&mode, cli::Mode::Mcp) {
+                cli::attach_console();
+            }
+            std::process::exit(cli::run(mode));
+        }
+        Err(message) => {
+            #[cfg(windows)]
+            cli::attach_console();
+            eprintln!("remarkdown: {message}");
+            eprintln!();
+            eprintln!("{}", cli::USAGE);
+            std::process::exit(2);
+        }
+    }
     // Opt-in (REMARKDOWN_STARTUP_TRACE): the clock every startup mark counts from.
     startup_trace::init();
     // Still before any other thread exists, the only time set_var is sound.

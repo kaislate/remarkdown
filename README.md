@@ -248,6 +248,28 @@ For every markdown file `foo.md`, remarkdown writes its annotations to a sibling
 
 The file is git-friendly and human-editable, and rich enough for an LLM to understand every annotation without the source document loaded.
 
+Annotations carry optional `author`, `status`, `tags`, `replyTo` and `lines` fields (and the file keeps any other field a tool adds, untouched). `lines` is the source range, refreshed from the page when remarkdown saves.
+
+## 🤖 For AI sessions
+
+remarkdown is made to work alongside an assistant, in both directions:
+
+**From the app**
+
+- **Copy for AI** (right-click a selection, or the page): the file and lines, the quoted words, surrounding context and the notes already there, as one prompt.
+- **Export / Import** in the re.marks panel: every annotation as a readable Markdown review with a JSON block at the end; Import merges it back by id. Notes can be marked resolved in place.
+- Your annotations file is protected: if another program (an assistant, a sync client) changes it while it's open, remarkdown refuses to overwrite it and asks which version to keep - the other one is set aside beside the document, never deleted.
+
+**From a terminal or an IDE**
+
+```bash
+remarkdown --annotations notes.md          # what's marked, one line each
+remarkdown --annotations notes.md --json   # with lines, status, tags, text...
+remarkdown --mcp                           # MCP server on stdin/stdout
+```
+
+`--mcp` speaks the Model Context Protocol over stdio - no port, no network, the IDE that launched it owns the connection - and offers `read_annotations`, `add_note` and `set_note_status`. Point your IDE's MCP configuration at the remarkdown binary with the `--mcp` argument.
+
 ---
 
 ## 🚀 Getting started
