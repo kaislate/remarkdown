@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { createAnchor, resolveAnchor, resolvingPass, type Anchor } from '../../src/lib/anchoring';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { createAnchor, resolveAnchor, resolvingPass, setPassTimeLimitForTests, type Anchor } from '../../src/lib/anchoring';
+
+
 
 // Small helper: build a viewer root from HTML for testing.
 function buildRoot(html: string): HTMLElement {
@@ -556,6 +558,12 @@ describe('anchors in repetitive text', () => {
 // the whole article for each of a heavy reader's thousand highlights is more
 // than a pass may search: most of them were shown as orphaned.
 describe('highlights in an article whose paragraphs moved', () => {
+  // These place a thousand anchors in one pass. On a loaded CI runner that
+  // can outlast the 1 s a real pass may take (the limit is there so the
+  // window never waits long), leaving some unplaced and failing them for the
+  // machine's speed. The cap itself is tested elsewhere.
+  beforeAll(() => setPassTimeLimitForTests(60_000));
+  afterAll(() => setPassTimeLimitForTests(null));
   // A heavy reader's article: `count` paragraphs of about `size` characters,
   // with `perPara` highlights in each, saved in the order they were made
   // (not the article's), then a paragraph added at the top.

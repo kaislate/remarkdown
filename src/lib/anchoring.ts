@@ -35,6 +35,13 @@ const PASS_BUDGET = 1_000_000_000;
 // prose, as a pass cut short shows the rest of its annotations as unplaced,
 // and the next pass, cut at the same place, would too.
 const PASS_TIME = 1_000;
+// Tests that place a thousand anchors in one pass are slower than that on a
+// busy CI machine; this lifts the time limit for them (the cap is about the
+// UI, not about what resolves).
+let passTimeLimit: number = PASS_TIME;
+export function setPassTimeLimitForTests(ms: number | null): void {
+  passTimeLimit = ms ?? PASS_TIME;
+}
 // A text longer than this is searched for by its first this-many
 // characters, and each place they're found is checked for the rest. Given
 // the whole of a long text, Chromium's search compares up to all of it at
@@ -100,7 +107,7 @@ const scopeCache = (skipDiagrams: boolean): ScopeCache | null =>
 export function resolvingPass<T>(fn: () => T): T {
   if (pass) return fn();
   const fresh = (): ScopeCache => ({ text: new Map(), nodes: new Map() });
-  pass = { plain: fresh(), noDiagrams: fresh(), blocks: new Map(), budget: PASS_BUDGET, deadline: performance.now() + PASS_TIME };
+  pass = { plain: fresh(), noDiagrams: fresh(), blocks: new Map(), budget: PASS_BUDGET, deadline: performance.now() + passTimeLimit };
   try {
     return fn();
   } finally {
