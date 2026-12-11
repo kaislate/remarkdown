@@ -43,6 +43,11 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Pi
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
+# The console CLI is a package of its own (crates/cli): the macOS bundler puts
+# every binary of THIS package inside the .app, and the CLI is not part of it.
+[workspace]
+members = ["crates/cli"]
+
 # The release binary is what people double-click, so it is worth the slower
 # build: LTO and one codegen unit let the optimizer see across crates, strip
 # drops the symbols (the updater checks signatures of the artifacts, not the
