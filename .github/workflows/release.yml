@@ -110,8 +110,12 @@ jobs:
       # Settings (addon.rs). Signed with the same key the updater trusts, so
       # the app accepts only one we made. Pre-releases skip it: /latest/
       # never points at them, so the app's download never sees them.
+      # Only from a tag: a manual stable run from a branch must never
+      # replace the CLI of an already-published release (the app downloads
+      # from /latest/). The manifest lives in src-tauri, so every command
+      # names it, and its target folder.
       - name: Build, sign and upload the console CLI
-        if: env.PRERELEASE != 'true'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,22 +124,27 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::package.json says $version but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          manifest=src-tauri/Cargo.toml
           if [ "$RUNNER_OS" = "macOS" ]; then
             # One binary for both architectures, as the app is universal.
-            cargo build --release -p remarkdown-cli --target aarch64-apple-darwin
-            cargo build --release -p remarkdown-cli --target x86_64-apple-darwin
+            cargo build --release --manifest-path "$manifest" -p remarkdown-cli --target aarch64-apple-darwin
+            cargo build --release --manifest-path "$manifest" -p remarkdown-cli --target x86_64-apple-darwin
             lipo -create -output remarkdown-cli-macos-universal \
-              target/aarch64-apple-darwin/release/remarkdown-cli \
-              target/x86_64-apple-darwin/release/remarkdown-cli
+              src-tauri/target/aarch64-apple-darwin/release/remarkdown-cli \
+              src-tauri/target/x86_64-apple-darwin/release/remarkdown-cli
             asset=remarkdown-cli-macos-universal
           elif [ "$RUNNER_OS" = "Windows" ]; then
-            cargo build --release -p remarkdown-cli
-            cp target/release/remarkdown-cli.exe remarkdown-cli-windows-x64.exe
+            cargo build --release --manifest-path "$manifest" -p remarkdown-cli
+            cp src-tauri/target/release/remarkdown-cli.exe remarkdown-cli-windows-x64.exe
             asset=remarkdown-cli-windows-x64.exe
           else
-            cargo build --release -p remarkdown-cli
-            cp target/release/remarkdown-cli remarkdown-cli-linux-x64
+            cargo build --release --manifest-path "$manifest" -p remarkdown-cli
+            cp src-tauri/target/release/remarkdown-cli remarkdown-cli-linux-x64
             asset=remarkdown-cli-linux-x64
           fi
           npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" "$asset"
-          gh release upload "v$version" "$asset" "$asset.sig" --clobber
+          gh release upload "$GITHUB_REF_NAME" "$asset" "$asset.sig"

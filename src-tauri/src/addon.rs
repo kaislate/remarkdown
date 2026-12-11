@@ -17,15 +17,21 @@ const BASE_URL: &str = "https://github.com/kaislate/remarkdown/releases/latest/d
 // A CLI is a few hundred KB; anything near this is not one.
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
-/// The asset built for this platform (release.yml builds one per matrix job).
-pub fn asset_name() -> &'static str {
-    if cfg!(windows) {
+/// The asset built for this platform (release.yml builds one per matrix
+/// job), or None where there is none: the Windows and Linux jobs build x64
+/// only. The Mac one is universal, so both architectures have it.
+pub fn asset_name() -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        return Some("remarkdown-cli-macos-universal");
+    }
+    if std::env::consts::ARCH != "x86_64" {
+        return None;
+    }
+    Some(if cfg!(windows) {
         "remarkdown-cli-windows-x64.exe"
-    } else if cfg!(target_os = "macos") {
-        "remarkdown-cli-macos-universal"
     } else {
         "remarkdown-cli-linux-x64"
-    }
+    })
 }
 
 /// What the console binary is called once saved.
@@ -53,9 +59,17 @@ pub async fn download_cli(app: tauri::AppHandle) -> Result<AddonInstall, Command
     }
     let client = reqwest::Client::builder()
         .user_agent(concat!("remarkdown/", env!("CARGO_PKG_VERSION")))
+        // A stalled connection must not leave the button waiting forever.
+        .timeout(std::time::Duration::from_secs(60))
         .build()
         .map_err(|e| CommandError::Io(format!("could not start the download: {e}")))?;
-    let asset = asset_name();
+    let asset = asset_name().ok_or_else(|| {
+        CommandError::Io(format!(
+            "there is no command-line build for {} {}: the release has x64 Windows and Linux, and a universal Mac one",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ))
+    })?;
     let bytes = get(&client, &format!("{BASE_URL}{asset}")).await?;
     let signature = String::from_utf8(get(&client, &format!("{BASE_URL}{asset}.sig")).await?)
         .map_err(|_| CommandError::Io("the signature is not text".into()))?;
@@ -69,16 +83,18 @@ pub async fn download_cli(app: tauri::AppHandle) -> Result<AddonInstall, Command
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(saved_name());
     remarkdown::sidecar::atomic_write_user_file(&path, &bytes)?;
+    // A tool that can't be run is no tool: say so rather than report
+    // success.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
     }
     Ok(AddonInstall { path: path.to_string_lossy().into_owned() })
 }
 
 async fn get(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, CommandError> {
-    let response = client
+    let mut response = client
         .get(url)
         .send()
         .await
@@ -86,17 +102,24 @@ async fn get(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, CommandErro
     if !response.status().is_success() {
         return Err(CommandError::Io(format!("the download answered {}", response.status())));
     }
+    // A header can lie or be missing (chunked): the length is counted as
+    // the body arrives, and nothing past the cap is held.
+    let too_big = || CommandError::Io("the download is far too large to be the tool".into());
     if response.content_length().unwrap_or(0) > MAX_BYTES {
-        return Err(CommandError::Io("the download is far too large to be the tool".into()));
+        return Err(too_big());
     }
-    let bytes = response
-        .bytes()
+    let mut out = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|e| CommandError::Io(format!("could not read the download: {e}")))?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(CommandError::Io("the download is far too large to be the tool".into()));
+        .map_err(|e| CommandError::Io(format!("could not read the download: {e}")))?
+    {
+        if out.len() as u64 + chunk.len() as u64 > MAX_BYTES {
+            return Err(too_big());
+        }
+        out.extend_from_slice(&chunk);
     }
-    Ok(bytes.to_vec())
+    Ok(out)
 }
 
 // The updater's public key, from the app's own configuration (never a copy
@@ -118,6 +141,8 @@ fn verify(data: &[u8], signature: &str, pub_key: &str) -> Result<(), CommandErro
     let engine = base64::engine::general_purpose::STANDARD;
     let bad = |what: &str| CommandError::Io(format!("the download is not signed by remarkdown ({what})"));
     let key = engine.decode(pub_key).map_err(|_| bad("key"))?;
+    // Trimmed because the .sig file ends with a newline; the updater's
+    // signature comes from latest.json and has none.
     let sig = engine.decode(signature.trim()).map_err(|_| bad("signature"))?;
     let key = String::from_utf8(key).map_err(|_| bad("key"))?;
     let sig = String::from_utf8(sig).map_err(|_| bad("signature"))?;
@@ -135,13 +160,19 @@ mod tests {
     #[test]
     fn the_asset_names_this_platforms_tool() {
         let name = asset_name();
-        if cfg!(windows) {
-            assert!(name.ends_with(".exe"), "{name}");
-            assert!(name.contains("windows"));
-        } else if cfg!(target_os = "macos") {
-            assert!(name.contains("macos-universal"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(name, Some("remarkdown-cli-macos-universal"));
+        } else if std::env::consts::ARCH == "x86_64" {
+            let name = name.unwrap();
+            if cfg!(windows) {
+                assert!(name.ends_with(".exe"), "{name}");
+                assert!(name.contains("windows"));
+            } else {
+                assert!(name.contains("linux"), "{name}");
+            }
         } else {
-            assert!(name.contains("linux"));
+            // Only x64 Windows and Linux builds are released.
+            assert_eq!(name, None);
         }
         assert!(saved_name().starts_with("remarkdown-cli"));
     }
