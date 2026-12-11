@@ -15,6 +15,7 @@ import { cancelReattach } from './reattach';
 import { viewerScroll } from './viewport';
 import { getProgressFor } from './reading-progress';
 import { askAboutConflict, savesSettled } from '../lib/edit-save';
+import { askAboutSidecarConflict } from '../lib/sidecar-conflict';
 import { activeModal, closeModal, openModal } from './modals';
 import { platform } from '../lib/platform';
 
@@ -279,12 +280,15 @@ export async function closeSession(id: string): Promise<void> {
   const closing = list[idx];
 
   // Never close away edits the user hasn't decided about: if the tab's last
-  // save hit a conflict (or one is pending), keep it open and ask.
+  // save hit a conflict (or one is pending), keep it open and ask. The same
+  // for an annotations file changed under it: its annotations are only in
+  // memory until the user decides.
   const keepForConflict = () => {
-    if (!closing.editConflict) return false;
+    if (!closing.editConflict && !closing.sidecarConflict) return false;
     closing.closed = false;
     if (closing !== get(activeSession)) void activateSession(closing.id);
-    askAboutConflict(closing);
+    if (closing.editConflict) askAboutConflict(closing);
+    else askAboutSidecarConflict(closing);
     return true;
   };
   if (keepForConflict()) return;

@@ -23,6 +23,7 @@
   import UpdateModal from './components/UpdateModal.svelte';
   import CorruptSidecarModal from './components/CorruptSidecarModal.svelte';
   import EditConflictModal from './components/EditConflictModal.svelte';
+  import SidecarConflictModal from './components/SidecarConflictModal.svelte';
   import Onboarding from './components/Onboarding.svelte';
   import WhatsNew from './components/WhatsNew.svelte';
   import { shouldShowWhatsNew } from './lib/whats-new';
@@ -69,6 +70,7 @@
   import { availableUpdate } from './stores/updates';
   import { openModal, activeModal } from './stores/modals';
   import { unresolvedConflict, askAboutConflict } from './lib/edit-save';
+  import { unresolvedSidecarConflict, askAboutSidecarConflict } from './lib/sidecar-conflict';
   import { settlePendingSaves, installMacBlurFlush, bringForwardOnMac } from './lib/leave-flush';
   import { activeSession } from './stores/sessions';
   import { settings, installSettingsAutosave } from './stores/settings';
@@ -314,12 +316,13 @@
           await settlePendingSaves();
           // Edits waiting on a "changed by another program" decision would
           // be lost: keep the window open and ask instead.
-          const waiting = unresolvedConflict();
+          const waiting = unresolvedConflict() ?? unresolvedSidecarConflict();
           if (waiting) {
             event.preventDefault();
             await bringForwardOnMac();
             if (get(activeSession) !== waiting) await activateSession(waiting.id);
-            askAboutConflict(waiting);
+            if (waiting.editConflict) askAboutConflict(waiting);
+            else askAboutSidecarConflict(waiting);
             return;
           }
           await flushSessionNow();
@@ -554,6 +557,7 @@
 <UpdateModal />
 <CorruptSidecarModal />
 <EditConflictModal />
+<SidecarConflictModal />
 <Onboarding />
 <WhatsNew />
 <ErrorBanner />

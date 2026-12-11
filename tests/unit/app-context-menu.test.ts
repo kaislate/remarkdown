@@ -5,6 +5,7 @@ const actions = (): MenuActions => ({
   cut: vi.fn(), copy: vi.fn(), paste: vi.fn(), selectAll: vi.fn(), highlight: vi.fn(), addNote: vi.fn(),
   copyLink: vi.fn(), goToSection: vi.fn(), toggleEdit: vi.fn(), enterReader: vi.fn(), leaveReader: vi.fn(),
   showInFolder: vi.fn(), copyPath: vi.fn(), undo: vi.fn(), redo: vi.fn(), copySpot: vi.fn(), goTo: vi.fn(),
+  copyForAi: vi.fn(),
 });
 const labels = (ctx: ClickContext) => (menuFor(ctx, actions()) ?? []).map((i) => (i === 'separator' ? '—' : i.label));
 
@@ -47,13 +48,13 @@ describe('the menu for it', () => {
     expect(labels({ kind: 'editor', readerMode: false, hasSelection: true })).toEqual(['Cut', 'Copy', 'Paste', '—', 'Select all', '—', 'Done editing']);
   });
 
-  it('selected text on the page: copy, highlight, re.mark', () => {
-    expect(labels({ kind: 'page', readerMode: false, hasSelection: true })).toEqual(['Copy', '—', 'Highlight', 'Add a re.mark', '—', 'Select all']);
+  it('selected text on the page: copy, copy for an assistant, highlight, re.mark', () => {
+    expect(labels({ kind: 'page', readerMode: false, hasSelection: true })).toEqual(['Copy', 'Copy for AI', '—', 'Highlight', 'Add a re.mark', '—', 'Select all']);
   });
 
   it('the page with nothing selected: what to do with the document', () => {
     expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\\d\\a.md' })).toEqual([
-      'Edit', 'Reader mode', 'Go to…', '—', 'Show in folder', 'Copy file path', '—', 'Select all',
+      'Edit', 'Reader mode', 'Go to…', 'Copy for AI', '—', 'Show in folder', 'Copy file path', '—', 'Select all',
     ]);
   });
 
@@ -64,10 +65,10 @@ describe('the menu for it', () => {
   it('a spot on the page can be copied as a link, with or without a selection, in reader mode too', () => {
     const spot = 'C:\\d\\a.md:4-6';
     expect(labels({ kind: 'page', readerMode: false, hasSelection: false, path: 'C:\\d\\a.md', spot })).toEqual([
-      'Edit', 'Reader mode', 'Go to…', '—', 'Show in folder', 'Copy file path', 'Copy link to this spot', '—', 'Select all',
+      'Edit', 'Reader mode', 'Go to…', 'Copy for AI', '—', 'Show in folder', 'Copy file path', 'Copy link to this spot', '—', 'Select all',
     ]);
     expect(labels({ kind: 'page', readerMode: false, hasSelection: true, spot })).toEqual([
-      'Copy', 'Copy link to this spot', '—', 'Highlight', 'Add a re.mark', '—', 'Select all',
+      'Copy', 'Copy for AI', 'Copy link to this spot', '—', 'Highlight', 'Add a re.mark', '—', 'Select all',
     ]);
     expect(labels({ kind: 'page', readerMode: true, hasSelection: false, spot })).toEqual(['Copy link to this spot', '—', 'Leave reader mode']);
     const a = actions();

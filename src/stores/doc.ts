@@ -132,6 +132,13 @@ export async function loadIntoSession(
 
   let parsedAnnotations: Annotation[] = [];
   session.sidecarRefused = false;
+  // The file as read now (or none): what the next save checks against.
+  session.sidecarExpect = r.sidecarSha256
+    ? { sha: r.sidecarSha256 }
+    : r.sidecarRaw === null && !r.sidecarUnreadable
+      ? 'absent'
+      : 'any';
+  session.sidecarConflict = null;
   session.pendingSidecarNotice = null;
   const sidecarNotice = (notice: Extract<ModalState, { kind: 'corrupt-sidecar' }>) => {
     if (opts.noticeWhenShown) session.pendingSidecarNotice = notice;

@@ -156,6 +156,7 @@ fn main() {
             commands::check_paths_exist,
             commands::check_saved_tabs,
             commands::backup_corrupt_sidecar,
+            commands::set_aside_sidecar,
             commands::load_settings,
             commands::save_settings,
             commands::load_reading_progress,

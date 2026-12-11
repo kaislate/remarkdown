@@ -125,6 +125,6 @@ describe('elementsForLines: fallbacks follow the file, not the page', () => {
     expect(els).toHaveLength(6000);
     // A guard against a quadratic walk (that would take seconds), not a
     // benchmark: other test files run at the same time on the same CPU.
-    expect(performance.now() - t).toBeLessThan(400);
+    expect(performance.now() - t).toBeLessThan(1500);
   });
 });

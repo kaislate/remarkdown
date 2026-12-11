@@ -18,6 +18,7 @@ import type { Annotation } from '../lib/schema';
 import type { DocState } from './doc-types';
 import type { ModalState } from './modals';
 import type { Place } from '../lib/place';
+import type { SidecarExpect } from '../lib/tauri-api';
 
 export interface EditConflict {
   path: string;
@@ -70,6 +71,13 @@ export interface DocSession {
   // the tab shows no annotations. It is never saved over as it stands: the
   // first real annotation backs it up first (lib/save.ts).
   sidecarRefused: boolean;
+  // What the annotations file is believed to hold: the sha this tab last
+  // read or wrote, 'absent' (it saw none), or 'any' (nothing to check). A
+  // save only writes if the disk still matches (lib/save.ts).
+  sidecarExpect: SidecarExpect;
+  // Another program changed the annotations file: the sha it has on disk now.
+  // Saving is paused for this tab until the user reloads or decides.
+  sidecarConflict: string | null;
   // A tab reopened from the last session that hasn't been read yet: the file
   // it will show. Its tab is in the tab bar, but `doc` is still null until it
   // loads (in the background after startup, or when switched to first —
@@ -122,6 +130,8 @@ export function createSession(): DocSession {
     skipExitReload: false,
     discardPendingEdits: false,
     sidecarRefused: false,
+    sidecarExpect: 'any',
+    sidecarConflict: null,
     lazyPath: null,
     pendingSidecarNotice: null,
     pendingPlace: null,

@@ -6,6 +6,9 @@ export interface ReadDocumentResult {
   dir: string;
   markdown: string;
   sidecarRaw: string | null;
+  // sha256 of the annotations file as read: saves refuse to overwrite a
+  // file that no longer matches it.
+  sidecarSha256: string | null;
   // A sidecar is there but will never load: it's too large, isn't an
   // ordinary file (a folder, or a link to a device), or isn't text. Any
   // other read error fails readDocument, as it may pass.
@@ -56,6 +59,7 @@ function mapReadDocument(raw: any): ReadDocumentResult {
     dir: raw.dir,
     markdown: raw.markdown,
     sidecarRaw: raw.sidecar_raw ?? raw.sidecarRaw ?? null,
+    sidecarSha256: raw.sidecar_sha256 ?? raw.sidecarSha256 ?? null,
     sidecarUnreadable: raw.sidecar_unreadable ?? raw.sidecarUnreadable ?? false,
     sha256: raw.sha256,
     bytes: raw.bytes,
@@ -101,8 +105,21 @@ export async function readDocument(path: string): Promise<ReadDocumentResult> {
   return mapReadDocument(await withinFileWait(invoke<any>('read_document', { path })));
 }
 
-export async function writeSidecar(mdPath: string, json: string): Promise<void> {
-  await invoke('write_sidecar', { mdPath, json });
+// What the annotations file is believed to hold (commands.rs SidecarExpect):
+// the sha last read or written, 'absent' when none was seen, 'any' to skip
+// the check.
+export type SidecarExpect = { sha: string } | 'absent' | 'any';
+
+// Returns the sha256 of what was written. Rust refuses with
+// { Conflict: diskSha } when the annotations file is no longer `expected`.
+export async function writeSidecar(mdPath: string, json: string, expected: SidecarExpect = 'any'): Promise<string> {
+  return await invoke<string>('write_sidecar', { mdPath, json, expected });
+}
+
+// Moves the annotations file aside as `<name>.theirs-<time>`, returning where
+// it went (null when there was none), before writing over it after a conflict.
+export async function setAsideSidecar(mdPath: string): Promise<string | null> {
+  return await invoke<string | null>('set_aside_sidecar', { mdPath });
 }
 
 // Returns the sha256 of what was written. With `expectedSha`, Rust refuses
