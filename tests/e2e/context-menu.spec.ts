@@ -52,7 +52,7 @@ async function rightClickOn(page: Page, selector: string) {
 test('the page: what to do with the document', async ({ page }) => {
   await open(page);
   await rightClickOn(page, '.viewer p >> nth=1');
-  await expect(items(page)).toHaveText(['Edit', 'Reader mode', 'Go to…', 'Show in folder', 'Copy file path', 'Copy link to this spot', 'Select all'].map((l) => new RegExp(`^${l}`)));
+  await expect(items(page)).toHaveText(['Edit', 'Reader mode', 'Go to…', 'Copy for AI', 'Show in folder', 'Copy file path', 'Copy link to this spot', 'Select all'].map((l) => new RegExp(`^${l}`)));
   await menu(page).getByRole('menuitem', { name: /^Reader mode/ }).click();
   await expect(page.locator('body')).toHaveClass(/reader-mode/);
 });
@@ -61,8 +61,8 @@ test('selected text: copy, highlight, add a re.mark', async ({ page }) => {
   await open(page);
   await selectText(page, 'truly understand');
   await rightClickSelection(page);
-  await expect(items(page)).toHaveText([/^Copy/, /^Copy link to this spot/, /^Highlight/, /^Add a re\.mark/, /^Select all/]);
-  await menu(page).getByRole('menuitem', { name: /^Copy(?! link| file)/ }).click();
+  await expect(items(page)).toHaveText([/^Copy/, /^Copy for AI/, /^Copy link to this spot/, /^Highlight/, /^Add a re\.mark/, /^Select all/]);
+  await menu(page).getByRole('menuitem', { name: /^Copy(?! link| file| for AI)/ }).click();
   expect(await page.evaluate(() => (window as any).__E2E_CLIPBOARD__)).toBe('truly understand');
   await selectText(page, 'truly understand');
   await rightClickSelection(page);
@@ -79,13 +79,13 @@ test('reader mode: the way out, where you are (and Copy with a selection)', asyn
   await page.locator('.reader-mode-toggle').click();
   await expect.poll(() => page.evaluate(() => document.documentElement.matches(':active-view-transition'))).toBe(false);
   await rightClickOn(page, '.viewer p >> nth=1');
-  await expect(items(page)).toHaveText([/^Copy link to this spot/, /^Leave reader mode/]);
+  await expect(items(page)).toHaveText([/^Copy for AI/, /^Copy link to this spot/, /^Leave reader mode/]);
   await page.keyboard.press('Escape'); // closes the menu, not reader mode
   await expect(menu(page)).toHaveCount(0);
   await expect(page.locator('body')).toHaveClass(/reader-mode/);
   await selectText(page, 'second paragraph');
   await rightClickSelection(page);
-  await expect(items(page)).toHaveText([/^Copy/, /^Copy link to this spot/, /^Leave reader mode/]);
+  await expect(items(page)).toHaveText([/^Copy/, /^Copy for AI/, /^Copy link to this spot/, /^Leave reader mode/]);
   await menu(page).getByRole('menuitem', { name: /^Leave reader mode/ }).click();
   await expect(page.locator('body')).not.toHaveClass(/reader-mode/);
 });

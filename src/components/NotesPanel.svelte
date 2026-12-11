@@ -6,7 +6,7 @@
   import { settings } from '../stores/settings';
   import { contextFor as buildContext } from '../lib/note-context';
   import type { Note } from '../lib/schema';
-  import { openFileDialog, readDocument, writeDocument } from '../lib/tauri-api';
+  import { checkPathsExist, openFileDialog, readDocument, writeDocument } from '../lib/tauri-api';
   import { buildReviewMarkdown, mergeReview, parseReviewMarkdown, reviewPathFor } from '../lib/review-export';
   import { withinLoadLimits } from '../lib/sidecar';
   import { addToast } from '../stores/toasts';
@@ -85,9 +85,12 @@
     // assistant): only replace the version just read.
     let existing: string | null = null;
     try {
-      existing = (await readDocument(path)).sha256;
-    } catch {
-      existing = null; // none there yet
+      // Only "not there" means absent: a review file that exists but can't
+      // be read must not be overwritten either.
+      if ((await checkPathsExist([path]))[0]) existing = (await readDocument(path)).sha256;
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not read the existing review: ${String(e)}` });
+      return;
     }
     try {
       await writeDocument(path, buildReviewMarkdown(d.path, get(annots)), existing);

@@ -110,6 +110,7 @@ export function mergeReview(current: Annotation[], incoming: Annotation[]): Anno
       ...(inc.tags ? { tags: inc.tags } : {}),
       ...(inc.author ? { author: inc.author } : {}),
       ...(inc.type === 'note' && cur.type === 'note' ? { body: inc.body } : {}),
+      updatedAt: new Date().toISOString(),
     } as Annotation;
   }
   return merged;

@@ -1,4 +1,5 @@
 import { get, writable, type Writable } from 'svelte/store';
+import { activeModal, closeModal } from '../stores/modals';
 import { writeSidecar, backupCorruptSidecar, setAsideSidecar } from './tauri-api';
 import { askAboutNextSidecarConflict, askAboutSidecarConflict } from './sidecar-conflict';
 import { serializeSidecar } from './sidecar';
@@ -60,14 +61,12 @@ function withLines(session: DocSession, list: Annotation[]): Annotation[] {
     const found = range ? linesOfRange(range, root) : block ? parseSrc(block) : null;
     if (found) lines.set(annotation.id, found);
   }
-  // Every annotation is written: the ones no longer on the page lose their
-  // old place instead of pointing an assistant at it.
+  // Kept for the rest: an annotation not in the resolved list may just not
+  // be resolved yet (or is orphaned), and an assistant's only locator must
+  // not be deleted on a guess.
   return list.map((a) => {
     const found = lines.get(a.id);
-    if (found) return { ...a, lines: found };
-    const next = { ...a } as Annotation & { lines?: Lines };
-    delete next.lines;
-    return next;
+    return found ? { ...a, lines: found } : a;
   });
 }
 
@@ -141,6 +140,14 @@ async function doSaveNow(session: DocSession): Promise<void> {
       saveFailed.delete(session);
       savedPulse.set(Date.now());
       persistentSaveError.set(null);
+      // The file on disk is ours again (the other version may have gone):
+      // nothing is left to decide.
+      if (session.sidecarConflict !== null) {
+        session.sidecarConflict = null;
+        const m = get(activeModal);
+        if (m?.kind === 'sidecar-conflict' && m.sessionId === session.id) closeModal();
+        askAboutNextSidecarConflict();
+      }
       return;
     } catch (err) {
       // Another program changed the annotations file: retrying would overwrite
@@ -171,9 +178,17 @@ export type SidecarChoice = 'keep' | 'theirs';
 export async function resolveSidecarConflict(session: DocSession, choice: SidecarChoice): Promise<void> {
   const path = get(session.doc)?.path;
   if (!path) return;
+  const m = get(activeModal);
+  if (m?.kind === 'sidecar-conflict' && m.sessionId === session.id) closeModal();
   if (choice === 'theirs') {
-    session.sidecarConflict = null;
-    await loadIntoSession(session, path, { force: true });
+    // The flag is cleared by the load itself, once it has succeeded.
+    const ok = await loadIntoSession(session, path, { force: true, acceptSidecarDisk: true });
+    // The reloaded annotations are the file's: don't write them straight back
+    // (which would drop what the schema didn't keep).
+    if (ok) {
+      const now = sidecarFor(session);
+      if (now) lastSerialized.set(session, now.json);
+    }
   } else {
     try {
       await setAsideSidecar(path);
@@ -185,6 +200,10 @@ export async function resolveSidecarConflict(session: DocSession, choice: Sideca
     session.sidecarExpect = 'absent';
     session.sidecarConflict = null;
     persistentSaveError.set(null);
+    // The annotations may be exactly what was last written (the user added and
+    // removed a note): the "nothing changed" shortcut must not skip the write,
+    // or the set-aside version would be the only one left on disk.
+    lastSerialized.delete(session);
     await doSave(session);
   }
   askAboutNextSidecarConflict();

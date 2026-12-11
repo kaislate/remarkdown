@@ -293,32 +293,46 @@ fn write_sidecar_blocking(
     let md = document_path(&md_path)?;
     let sc = sidecar_path_for(&md);
     if expected != SidecarExpect::Any {
-        // Hashed as it streams in, like the document's check. Not opening
-        // anything but an ordinary file keeps a FIFO from blocking forever;
-        // a file that can't be hashed (locked, say) is an error, not a
-        // reason to write over whatever it holds.
-        match fs::metadata(&sc) {
-            Ok(meta) if meta.is_file() => {
-                let disk = open_to_read(&sc).and_then(sha256_of_reader)?;
-                let still_ours = match &expected {
-                    SidecarExpect::Sha(sha) => *sha == disk,
-                    SidecarExpect::Absent => false,
-                    SidecarExpect::Any => true,
-                };
-                if !still_ours {
-                    return Err(CommandError::Conflict(disk));
-                }
-            }
-            // Not an ordinary file: the write below replaces it, as before.
-            Ok(_) => {}
-            // Gone since it was read: the document's own rule, write it
-            // (our annotations are the only copy left).
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
+        check_sidecar_unchanged(&sc, &expected)?;
     }
     crate::sidecar::atomic_write_user_file(&sc, json.as_bytes())?;
     Ok(sha256_hex(json.as_bytes()))
+}
+
+// Whether the annotations file is still the version `expected` names.
+fn check_sidecar_unchanged(sc: &Path, expected: &SidecarExpect) -> Result<(), CommandError> {
+    // Hashed as it streams in, like the document's check. Not opening
+    // anything but an ordinary file keeps a FIFO from blocking forever; a
+    // file that can't be hashed (locked, say) is an error, not a reason to
+    // write over whatever it holds.
+    let disk = match fs::symlink_metadata(sc) {
+        // A link (a cloned repo can ship one): never read through one that
+        // leaves this machine, which would reach the host and may sign in
+        // to it. The write replaces the link with a plain file anyway.
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if crate::asset_protocol::links_off_this_machine(sc) {
+                return Err(CommandError::Conflict(String::new()));
+            }
+            open_to_read(sc).and_then(sha256_of_reader)?
+        }
+        Ok(meta) if meta.is_file() => open_to_read(sc).and_then(sha256_of_reader)?,
+        // Not an ordinary file: the write replaces it, as before.
+        Ok(_) => return Ok(()),
+        // Gone since it was read: the document's own rule, write it (our
+        // annotations are the only copy left).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let still_ours = match expected {
+        SidecarExpect::Sha(sha) => *sha == disk,
+        SidecarExpect::Absent => false,
+        SidecarExpect::Any => true,
+    };
+    if still_ours {
+        Ok(())
+    } else {
+        Err(CommandError::Conflict(disk))
+    }
 }
 
 // The app-state commands below write their file with an fsync (sidecar.rs),
@@ -1044,6 +1058,43 @@ mod tests {
         fs::remove_file(&sc).unwrap();
         write_sidecar_blocking(p, "mine".into(), SidecarExpect::Absent).unwrap();
         assert_eq!(fs::read_to_string(&sc).unwrap(), "mine");
+    }
+
+    // A cloned repo keeps its links, and reading one that leaves this
+    // machine reaches the host (and may sign in to it): never followed.
+    #[cfg(unix)]
+    #[test]
+    fn write_sidecar_does_not_follow_a_link_into_net() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        std::os::unix::fs::symlink("/net/attacker.invalid/x.json", &sc).unwrap();
+        let err = write_sidecar_blocking(
+            md.to_string_lossy().into_owned(),
+            "{}".into(),
+            SidecarExpect::Absent,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(_)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn write_sidecar_does_not_follow_a_link_to_a_share() {
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let sc = dir.path().join("a.md.remarkdown.json");
+        // .invalid never resolves, so a test that did follow it stays offline.
+        if std::os::windows::fs::symlink_file(Path::new(r"\\attacker.invalid\s\x.json"), &sc).is_err() {
+            return; // no right to make links here (Windows without Developer Mode)
+        }
+        let err = write_sidecar_blocking(
+            md.to_string_lossy().into_owned(),
+            "{}".into(),
+            SidecarExpect::Absent,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Conflict(_)));
     }
 
     #[test]

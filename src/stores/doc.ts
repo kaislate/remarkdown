@@ -84,10 +84,12 @@ let loadCounter = 0;
 // conflict with "use the other version" must start the editor over).
 // `noticeWhenShown`: a tab read before it's shown (a reopened tab) keeps a
 // malformed-annotations notice until it is, instead of opening it now.
+// `acceptSidecarDisk`: replace the annotations with the file's even though a
+// sidecar conflict is pending (only the user's "use the other version").
 export async function loadIntoSession(
   session: DocSession,
   path: string,
-  opts: { force?: boolean; noticeWhenShown?: boolean } = {},
+  opts: { force?: boolean; noticeWhenShown?: boolean; acceptSidecarDisk?: boolean } = {},
 ): Promise<boolean> {
   let r;
   try {
@@ -131,34 +133,42 @@ export async function loadIntoSession(
   }
 
   let parsedAnnotations: Annotation[] = [];
-  session.sidecarRefused = false;
-  // The file as read now (or none): what the next save checks against.
-  session.sidecarExpect = r.sidecarSha256
-    ? { sha: r.sidecarSha256 }
-    : r.sidecarRaw === null && !r.sidecarUnreadable
-      ? 'absent'
-      : 'any';
-  session.sidecarConflict = null;
-  session.pendingSidecarNotice = null;
-  const sidecarNotice = (notice: Extract<ModalState, { kind: 'corrupt-sidecar' }>) => {
-    if (opts.noticeWhenShown) session.pendingSidecarNotice = notice;
-    else openModal(notice);
-  };
-  if (r.sidecarUnreadable) {
-    session.sidecarRefused = true;
-    sidecarNotice({ kind: 'corrupt-sidecar', path: r.path, reason: 'unreadable' });
-  } else if (r.sidecarRaw) {
-    const result = loadSidecar(r.sidecarRaw);
-    if (result.ok) {
-      parsedAnnotations = result.value.annotations;
-    } else {
+  // A pending conflict means the annotations in memory are not the file's.
+  // Reloading the same document (watcher, leaving edit mode, opening it
+  // again) must not quietly replace them with the disk's version: only the
+  // user's decision does (resolveSidecarConflict).
+  const keepConflict =
+    session.sidecarConflict !== null && current?.path === r.path && !opts.acceptSidecarDisk;
+  if (!keepConflict) {
+    session.sidecarRefused = false;
+    // The file as read now (or none): what the next save checks against.
+    session.sidecarExpect = r.sidecarSha256
+      ? { sha: r.sidecarSha256 }
+      : r.sidecarRaw === null && !r.sidecarUnreadable
+        ? 'absent'
+        : 'any';
+    session.sidecarConflict = null;
+    session.pendingSidecarNotice = null;
+    const sidecarNotice = (notice: Extract<ModalState, { kind: 'corrupt-sidecar' }>) => {
+      if (opts.noticeWhenShown) session.pendingSidecarNotice = notice;
+      else openModal(notice);
+    };
+    if (r.sidecarUnreadable) {
       session.sidecarRefused = true;
-      console.warn('[remarkdown] sidecar load failed:', result.error);
-      sidecarNotice(
-        result.error.kind === 'too-many'
-          ? { kind: 'corrupt-sidecar', path: r.path, reason: 'too-many' }
-          : { kind: 'corrupt-sidecar', path: r.path },
-      );
+      sidecarNotice({ kind: 'corrupt-sidecar', path: r.path, reason: 'unreadable' });
+    } else if (r.sidecarRaw) {
+      const result = loadSidecar(r.sidecarRaw);
+      if (result.ok) {
+        parsedAnnotations = result.value.annotations;
+      } else {
+        session.sidecarRefused = true;
+        console.warn('[remarkdown] sidecar load failed:', result.error);
+        sidecarNotice(
+          result.error.kind === 'too-many'
+            ? { kind: 'corrupt-sidecar', path: r.path, reason: 'too-many' }
+            : { kind: 'corrupt-sidecar', path: r.path },
+        );
+      }
     }
   }
   // The active tab's page still shows the old content until Svelte renders
@@ -167,9 +177,11 @@ export async function loadIntoSession(
   // it back once it shows the new document, which resolves them, once.
   const page = session === get(activeSession) ? get(currentViewerRoot) : null;
   if (page) currentViewerRoot.set(null);
-  session.annots.set(parsedAnnotations);
-  // Undo steps belonged to the content as it was.
-  resetAnnotHistory(session);
+  if (!keepConflict) {
+    session.annots.set(parsedAnnotations);
+    // Undo steps belonged to the content as it was.
+    resetAnnotHistory(session);
+  }
 
   // New content invalidates anything captured from the previous render —
   // unless the tab is (back) in edit mode: then this is the late reload

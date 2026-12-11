@@ -16,16 +16,19 @@ export const LineRangeSchema = z
 // too instead of being dropped on the next save.
 //
 // Each is read leniently: a value we don't expect (`status: "addressed"`,
-// `author: "assistant"`) is set aside rather than refusing the whole file,
-// which would hide every annotation behind the corrupt-sidecar dialog.
+// `author: "assistant"`) is kept as it is rather than refusing the whole
+// file (which would hide every annotation behind the corrupt-sidecar
+// dialog) or being deleted (which would lose what a tool meant). The app
+// narrows a value where it uses it; `lines` is validated when the app writes
+// it itself.
 const AnnotationMeta = {
-  author: z.string().optional().catch(undefined),
-  status: z.string().optional().catch(undefined),
-  tags: z.array(z.string()).optional().catch(undefined),
+  author: z.any().optional(),
+  status: z.any().optional(),
+  tags: z.any().optional(),
   // The annotation this one answers (a thread).
-  replyTo: z.string().optional().catch(undefined),
+  replyTo: z.any().optional(),
   // Refreshed from the page on save, when it can be worked out.
-  lines: LineRangeSchema.optional().catch(undefined),
+  lines: z.any().optional(),
 };
 
 export const AnchorSchema = z.object({
