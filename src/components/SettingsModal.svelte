@@ -188,7 +188,7 @@
                 <div class="about-row">
                   <div>
                     <div class="about-title">What's new in {WHATS_NEW_VERSION}</div>
-                    <p class="about-desc">Faster opening and scrolling, maths and code colouring only when a document needs them, and tabs that sleep when you're not using them.</p>
+                    <p class="about-desc">Notes an assistant can read and answer, a command line and an MCP server, and annotations that are never overwritten quietly.</p>
                   </div>
                   <button class="action" onclick={() => openModal({ kind: 'whats-new' })}>Show me…</button>
                 </div>
