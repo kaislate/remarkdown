@@ -7,9 +7,8 @@
 // comes instead and counts this version as seen.
 
 import type { Settings } from './settings-schema';
-import { formatShortcut } from './shortcuts';
 
-export const WHATS_NEW_VERSION = '0.9.1';
+export const WHATS_NEW_VERSION = '0.9.2';
 
 export interface WhatsNewPage {
   id: string;
@@ -26,35 +25,18 @@ export interface WhatsNewPage {
 export function whatsNewPages(): WhatsNewPage[] {
   return [
     {
-      id: 'open-at-line',
-      title: 'Open right where you’re pointed',
+      id: 'opens-sooner',
+      title: 'Opens sooner',
       body:
-        'When an assistant, a terminal or another app points at a line in one of your documents, remarkdown now opens it right there and lights the spot up for a moment. Links between your documents do the same: a link to a section opens the other document at that heading.',
-      example: 'notes.md:42',
-      depiction: 'open-at-line',
+        'The window now appears only when it is ready, so there is no white flash, and the splash leaves as soon as your document is on screen. A document you double-click is read while the app is still loading its settings, and maths or code colouring is fetched only when a document actually has some.',
+      depiction: 'splash',
     },
     {
-      id: 'go-to',
-      title: 'Go to a line or a heading',
-      body: `Press ${formatShortcut('Ctrl+G')}, or right-click the page and choose Go to…. Type a line number, a range like 40-55, or a few letters of a heading, then press Enter.`,
-      depiction: 'go-to',
-      action: 'go-to',
-    },
-    {
-      id: 'copy-spot',
-      title: 'Point at a spot to share it',
+      id: 'tabs-sleep',
+      title: 'Tabs you are not using go to sleep',
       body:
-        'Right-click a paragraph, or some text you’ve selected, and choose Copy link to this spot. You get the document and its lines, ready to paste to an assistant or a colleague, so they know exactly where you mean.',
-      example: 'notes.md:42-48',
-      depiction: 'copy-spot',
-    },
-    {
-      id: 'line-numbers',
-      title: 'Line numbers, only when you want them',
-      body:
-        'The page stays a page: no numbers down the side. If you’d like to see them, turn this on and the lines appear faintly beside the paragraph you point at. It’s in Settings → Reading too.',
-      depiction: 'source-lines',
-      action: 'line-numbers',
+        'Past a handful of open documents, the ones you have not looked at in a while let go of their page, annotations and file watcher. Their tab stays exactly where it was, and switching back to one reads it again. Long sessions stay light without losing your place.',
+      depiction: 'restore',
     },
   ];
 }
@@ -63,7 +45,7 @@ export const WHATS_NEW_PAGES = whatsNewPages();
 
 // The rest of this version, in a line, under the last page.
 export const ALSO_NEW =
-  'Also in 0.9.1: remarkdown runs on Mac and Linux, documents you double-click open faster, and a round of security fixes.';
+  'Also in 0.9.2: smoother scrolling, saves that no longer stall the window, updated dependencies, and an MIT license.';
 
 // -1, 0 or 1, comparing dotted version numbers part by part ("v" ignored,
 // missing parts are 0, an empty version is older than any other).

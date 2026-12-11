@@ -158,7 +158,9 @@ const table_header = (_state: MarkdownSerializerState, _node: Node) => {};
 // position in the markdown stream.
 const footnote = (state: MarkdownSerializerState, node: Node) => {
   const label = String(node.attrs.label || '');
-  state.write(`[^${label}]`);
+  // Inline: text(), not write() (which flushes a closed block's blank line
+  // into the middle of the paragraph; see math_inline).
+  state.text(`[^${label}]`, false);
 };
 
 // Maths and front matter go back out exactly as they came in: their text
@@ -168,7 +170,10 @@ const footnote = (state: MarkdownSerializerState, node: Node) => {
 const math_inline = (state: MarkdownSerializerState, node: Node) => {
   if (!String(node.attrs.tex).trim()) return;
   const fence = node.attrs.display ? '$$' : '$';
-  state.write(fence + String(node.attrs.tex) + fence);
+  // text(…, false), not write: write first flushes the blank line after a
+  // closed block (prosemirror-markdown 1.14 defers it), which would land in
+  // the middle of this paragraph, between its words and the formula.
+  state.text(fence + String(node.attrs.tex) + fence, false);
 };
 
 const math_block = (state: MarkdownSerializerState, node: Node) => {

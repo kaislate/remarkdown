@@ -8,6 +8,9 @@
 import { mount, unmount } from 'svelte';
 import { writable, type Writable } from 'svelte/store';
 import katex from 'katex';
+// The editor draws formulas too, and the reader's copy of this CSS only
+// arrives with a reader document that has maths.
+import 'katex/dist/katex.min.css';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorView, NodeView } from 'prosemirror-view';
 import SourcePopover, { type SourcePopoverState } from '../../components/SourcePopover.svelte';

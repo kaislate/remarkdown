@@ -14,6 +14,7 @@ import { settings } from './settings';
 import { checkSavedTabs, loadSessionJson, saveSessionJson, windowLabel, type SavedTabCheck } from '../lib/tauri-api';
 import { reportOpenError } from './doc';
 import { runOpenExclusive } from '../lib/open-files';
+import { unloadOldTabs } from './tab-eviction';
 
 const SCHEMA_VERSION = 1;
 const SAVE_DEBOUNCE_MS = 300;
@@ -173,10 +174,13 @@ export async function loadRestoredTabsInBackground(
 ): Promise<void> {
   for (;;) {
     const next = nearestUnloadedTab();
-    if (!next) return;
+    if (!next) break;
     await breathe();
     await ensureSessionLoaded(next);
   }
+  // Every reopened tab was read; keep only the ones near the limit (the
+  // rest go back to lazy and are read again when switched to).
+  await unloadOldTabs();
 }
 
 // The tab not read yet that's nearest the shown one, the one to its right

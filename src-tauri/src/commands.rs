@@ -258,8 +258,13 @@ fn write_sidecar_blocking(md_path: String, json: String) -> Result<(), CommandEr
     Ok(())
 }
 
+// The app-state commands below write their file with an fsync (sidecar.rs),
+// which can take tens of milliseconds on a slow disk or a synced folder. They
+// run on a worker thread for it, like the document commands, so the window
+// never waits: a sync command runs on the main thread, the one that draws.
+
 #[tauri::command]
-pub fn push_recent(
+pub async fn push_recent(
     app: tauri::AppHandle,
     path: String,
     max: Option<usize>,
@@ -267,22 +272,25 @@ pub fn push_recent(
     // Recent files are probed and offered again at every launch, so only a
     // document read_document would open is kept.
     document_path(&path)?;
-    crate::recent::push(&app, path, max.unwrap_or(crate::recent::DEFAULT_MAX_RECENT))
+    on_blocking_thread(move || {
+        crate::recent::push(&app, path, max.unwrap_or(crate::recent::DEFAULT_MAX_RECENT))
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn list_recent(app: tauri::AppHandle) -> Result<Vec<String>, CommandError> {
-    crate::recent::list(&app)
+pub async fn list_recent(app: tauri::AppHandle) -> Result<Vec<String>, CommandError> {
+    on_blocking_thread(move || crate::recent::list(&app)).await?
 }
 
 #[tauri::command]
-pub fn clear_recent(app: tauri::AppHandle) -> Result<(), CommandError> {
-    crate::recent::clear(&app)
+pub async fn clear_recent(app: tauri::AppHandle) -> Result<(), CommandError> {
+    on_blocking_thread(move || crate::recent::clear(&app)).await?
 }
 
 #[tauri::command]
-pub fn remove_recent(app: tauri::AppHandle, path: String) -> Result<Vec<String>, CommandError> {
-    crate::recent::remove(&app, &path)
+pub async fn remove_recent(app: tauri::AppHandle, path: String) -> Result<Vec<String>, CommandError> {
+    on_blocking_thread(move || crate::recent::remove(&app, &path)).await?
 }
 
 #[tauri::command]
@@ -349,39 +357,42 @@ fn check_saved_tab_blocking(path: &str) -> SavedTabCheck {
 }
 
 #[tauri::command]
-pub fn load_settings(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
-    crate::settings::load_json(&app)
+pub async fn load_settings(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    on_blocking_thread(move || crate::settings::load_json(&app)).await?
 }
 
 #[tauri::command]
-pub fn save_settings(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
-    crate::settings::save_json(&app, &json)
+pub async fn save_settings(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
+    on_blocking_thread(move || crate::settings::save_json(&app, &json)).await?
 }
 
 #[tauri::command]
-pub fn load_session(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
-    crate::session_file::load_json(&app)
+pub async fn load_session(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    on_blocking_thread(move || crate::session_file::load_json(&app)).await?
 }
 
 #[tauri::command]
-pub fn save_session(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
-    crate::session_file::save_json(&app, &json)
+pub async fn save_session(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
+    on_blocking_thread(move || crate::session_file::save_json(&app, &json)).await?
 }
 
 #[tauri::command]
-pub fn load_reading_progress(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
-    crate::reading_progress::load_json(&app)
+pub async fn load_reading_progress(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    on_blocking_thread(move || crate::reading_progress::load_json(&app)).await?
 }
 
 #[tauri::command]
-pub fn save_reading_progress(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
-    crate::reading_progress::save_json(&app, &json)
+pub async fn save_reading_progress(app: tauri::AppHandle, json: String) -> Result<(), CommandError> {
+    on_blocking_thread(move || crate::reading_progress::save_json(&app, &json)).await?
 }
 
 #[tauri::command]
-pub fn ensure_welcome_doc(app: tauri::AppHandle) -> Result<String, CommandError> {
-    let p = crate::welcome::ensure(&app)?;
-    Ok(p.to_string_lossy().into_owned())
+pub async fn ensure_welcome_doc(app: tauri::AppHandle) -> Result<String, CommandError> {
+    on_blocking_thread(move || {
+        let p = crate::welcome::ensure(&app)?;
+        Ok(p.to_string_lossy().into_owned())
+    })
+    .await?
 }
 
 /// Moves a sidecar that couldn't be loaded aside, and returns where to.

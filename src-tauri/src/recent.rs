@@ -12,6 +12,11 @@ pub const DEFAULT_MAX_RECENT: usize = 10;
 #[derive(Serialize, Deserialize, Default)]
 struct RecentFile { paths: Vec<String> }
 
+// The list is read, changed and written as a whole, now on worker threads
+// (commands.rs): two calls at once would each write the list they read and
+// one change would be lost. Every change takes this first.
+static RECENT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn recent_path(app: &tauri::AppHandle) -> Result<PathBuf, crate::commands::CommandError> {
     use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| {
@@ -41,6 +46,7 @@ pub fn push(
     path: String,
     max: usize,
 ) -> Result<Vec<String>, crate::commands::CommandError> {
+    let _changing = RECENT_LOCK.lock().unwrap();
     let cap = max.clamp(1, MAX_RECENT_HARD_LIMIT);
     let mut r = load(app)?;
     r.paths.retain(|p| p != &path);
@@ -58,6 +64,7 @@ pub fn remove(
     app: &tauri::AppHandle,
     path: &str,
 ) -> Result<Vec<String>, crate::commands::CommandError> {
+    let _changing = RECENT_LOCK.lock().unwrap();
     let mut r = load(app)?;
     r.paths.retain(|p| p != path);
     save(app, &r)?;
@@ -65,5 +72,6 @@ pub fn remove(
 }
 
 pub fn clear(app: &tauri::AppHandle) -> Result<(), crate::commands::CommandError> {
+    let _changing = RECENT_LOCK.lock().unwrap();
     save(app, &RecentFile::default())
 }

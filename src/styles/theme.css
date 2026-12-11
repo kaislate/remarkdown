@@ -1,4 +1,5 @@
-@import 'katex/dist/katex.min.css';
+/* KaTeX's CSS comes with KaTeX itself, fetched when a document first has
+   maths (lib/MarkdownRenderer.ts), so most launches never load it. */
 
 /* Tokens shared by both themes. */
 :root {

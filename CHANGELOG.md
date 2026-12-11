@@ -4,6 +4,41 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
+## 0.9.2 — ⚡ Faster to open, lighter in memory
+
+*Released 2026-12-10 · [v0.9.2](https://github.com/kaislate/remarkdown/releases/tag/v0.9.2)*
+
+**A speed and housekeeping release.** Nothing looks different; the app opens sooner, holds less in memory over a long session, and its dependencies are up to date. It is a stable release, as 0.9.1 was.
+
+### ⚡ Faster
+
+- **The window appears when it is ready**, with the app's own background instead of a white flash, and the splash leaves as soon as the first document is on screen rather than holding for its full animation.
+- **A double-clicked document is read while settings load**, and recent files and file watching no longer hold up the open.
+- **Math and code colouring load only when a document needs them.** Most documents now open without fetching KaTeX or Shiki at all.
+- **Scrolling updates your reading place and the minimap once per frame**, not once per event.
+
+### 🪶 Lighter
+
+- **Reopened tabs past a handful go back to sleep**, and are read again when you switch to them: a long session no longer keeps every document, annotation set and file watcher in memory.
+- **Saves no longer run on the thread that draws the window.**
+
+### 🔒 Security
+
+- Dependencies updated across the board; the last high-severity advisory is fixed. Three low-severity KaTeX advisories remain, with no fix published yet.
+- The Content Security Policy stays in force: maths now loads without `eval`.
+
+### 📜 License
+
+- remarkdown is now [MIT licensed](LICENSE).
+
+### 🔧 Fixes
+
+- Class diagrams with nested namespaces (`Company.Billing`) keep their parent group, matching what mermaid draws.
+- A relationship labelled `end` in an ER diagram is quoted, so the diagram still draws.
+- Inline formulas and footnote references in the editor's saved markdown no longer merge with the line above.
+
+---
+
 ## 0.9.1 — 🧭 Find your place
 
 *Released 2026-11-28 · [v0.9.1](https://github.com/kaislate/remarkdown/releases/tag/v0.9.1)*

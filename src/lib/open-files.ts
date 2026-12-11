@@ -81,7 +81,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
         if (place && active.pendingPlace) requestPlace(active, active.pendingPlace);
         opened += 1;
         toActivate = null; // it's already the visible tab
-        await record(path);
+        record(path);
       } else if (place) {
         active.pendingPlace = null; // it still shows what it did
       }
@@ -93,7 +93,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
         if (place?.kind === 'lines') await openDocumentWindow(path, { start: place.start, end: place.end });
         else await openDocumentWindow(path);
         opened += 1;
-        await record(path);
+        record(path);
       } catch (err) {
         addToast({ kind: 'error', message: `Could not open a new window: ${String(err)}` });
       }
@@ -110,7 +110,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
       lastAdded = session;
       toActivate = session;
       opened += 1;
-      await record(path);
+      record(path);
     }
   }
 
@@ -138,12 +138,13 @@ async function leaveEditingFor(session: DocSession, nextPath: string): Promise<b
   return true;
 }
 
-async function record(path: string): Promise<void> {
-  try {
-    await recordRecent(path);
-  } catch {
-    // Recents are a convenience; never fail an open over them.
-  }
+// Recents are written one after another, in the order files opened (Rust
+// reads, changes and writes the whole list per call, so overlapping calls
+// could lose one), but nothing waits for them: they're a convenience, and
+// never fail an open.
+let recordQueue: Promise<unknown> = Promise.resolve();
+function record(path: string): void {
+  recordQueue = recordQueue.then(() => recordRecent(path)).catch(() => {});
 }
 
 // Open whatever the OS handed us (launch argv, or a second launch while

@@ -12,7 +12,8 @@ const MARK = '[csp-violation]';
 function reportViolations(mark: string): void {
   window.addEventListener('securitypolicyviolation', (e) => {
     const blocked = e.blockedURI || 'inline';
-    console.error(`${mark} ${e.effectiveDirective} blocked ${blocked}${e.sample ? `: ${e.sample}` : ''}`);
+    const where = e.sourceFile ? ` at ${e.sourceFile}:${e.lineNumber}:${e.columnNumber}` : '';
+    console.error(`${mark} ${e.effectiveDirective} blocked ${blocked}${e.sample ? `: ${e.sample}` : ''}${where}`);
   }, true);
 }
 

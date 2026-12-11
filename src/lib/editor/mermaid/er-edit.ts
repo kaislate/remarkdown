@@ -123,8 +123,9 @@ function emitRole(label: string): string {
 }
 
 // Words the ER lexer reads as keywords (case-insensitively) at the
-// start of a name.
-const ER_KEYWORD = /^(one|only|zero|many|to|optionally|class|classdef|style|erdiagram|acctitle|accdescr|direction)\b/i;
+// start of a name. `end` is one too: `A ||--o{ B : end` is a parse error,
+// while `: "end"` draws.
+const ER_KEYWORD = /^(one|only|zero|many|to|optionally|class|classdef|style|erdiagram|acctitle|accdescr|direction|end)\b/i;
 
 function bareSafe(s: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(s) && !ER_KEYWORD.test(s) && !/^u[-.|]/i.test(s) && !/^o[|{]/i.test(s);

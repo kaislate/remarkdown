@@ -39,6 +39,8 @@ pub struct PendingOpen {
 }
 
 impl PendingOpen {
+    // Only tests build one without a real file behind it.
+    #[cfg(test)]
     pub fn plain(path: impl Into<String>) -> Self {
         PendingOpen { path: path.into(), line: None, end_line: None }
     }
@@ -243,6 +245,7 @@ pub async fn open_document_window(
     let builder = builder.decorations(false);
     let dev_url = crate::navigation::dev_url(&app);
     crate::navigation::lock_to_app(builder, dev_url)
+        .initialization_script(crate::desktop_env::init_script())
         .initialization_script(format!("window.__RMD_OPEN__ = {path_js};{at_js}"))
         .build()
         .map_err(|e| CommandError::Io(e.to_string()))?;

@@ -1,7 +1,8 @@
 [package]
 name = "remarkdown"
-version = "0.9.1"
+version = "0.9.2"
 description = "Markdown reader with PDF-style annotations"
+license = "MIT"
 edition = "2021"
 rust-version = "1.77"
 
@@ -38,3 +39,15 @@ windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Pi
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# The release binary is what people double-click, so it is worth the slower
+# build: LTO and one codegen unit let the optimizer see across crates, strip
+# drops the symbols (the updater checks signatures of the artifacts, not the
+# exe), and "s" keeps it small so less of it is paged in at startup. Panic
+# unwinding is dead weight here too (Tauri's own template uses the same set).
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "s"

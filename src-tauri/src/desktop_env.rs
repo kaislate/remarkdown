@@ -43,6 +43,17 @@ pub fn desktop_env() -> DesktopEnv {
     DesktopEnv { os, tiling }
 }
 
+/// The same answer as [`desktop_env`], as a script run in each window before
+/// its page: the frontend then settles the platform without an IPC round
+/// trip, so it can mount at once (lib/platform.ts reads it).
+pub fn init_script() -> String {
+    let env = desktop_env();
+    format!(
+        "window.__RMD_ENV__ = {};",
+        serde_json::json!({ "os": env.os, "tiling": env.tiling })
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

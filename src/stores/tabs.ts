@@ -78,7 +78,7 @@ export function ensureSessionLoaded(session: DocSession): Promise<boolean> {
   if (path === null) return Promise.resolve(!session.closed);
   let load = lazyLoads.get(session);
   if (!load) {
-    load = (async () => {
+    const starting = (async () => {
       if (session.closed) return false;
       const ok = await loadIntoSession(session, path, { noticeWhenShown: true });
       session.lazyPath = null;
@@ -88,7 +88,15 @@ export function ensureSessionLoaded(session: DocSession): Promise<boolean> {
       }
       return ok && !session.closed;
     })();
-    lazyLoads.set(session, load);
+    load = starting;
+    lazyLoads.set(session, starting);
+    // Settled: forgotten, so a tab unloaded again later
+    // (stores/tab-eviction.ts) reads its file afresh. Both answers are
+    // handled so a failed load doesn't count as unhandled.
+    const forget = () => {
+      if (lazyLoads.get(session) === starting) lazyLoads.delete(session);
+    };
+    void starting.then(forget, forget);
   }
   return load;
 }
@@ -176,6 +184,11 @@ let switchTarget: DocSession | null = null;
 // The latest switch asked for, until it has landed (or come to nothing).
 let latestSwitch: Promise<void> = Promise.resolve();
 
+// The tab a switch is on its way to, if any: what eviction must keep.
+export function switchingTo(): DocSession | null {
+  return switchTarget;
+}
+
 export function activateSession(id: string): Promise<void> {
   const run = activateSessionNow(id);
   latestSwitch = run.catch(() => {});
@@ -213,6 +226,9 @@ async function activateSessionNow(id: string): Promise<void> {
     if (target.lazyPath !== null && !(await ensureSessionLoaded(target))) return;
     if (ticket !== switchTicket) return;
     await runBeforeSwitch();
+    // A tab unloaded while this waited (stores/tab-eviction.ts) is read
+    // again, rather than switched to empty.
+    if (target.lazyPath !== null && !(await ensureSessionLoaded(target))) return;
     if (ticket !== switchTicket || target.closed) return;
     setActive(target);
   } finally {

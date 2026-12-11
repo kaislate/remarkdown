@@ -75,19 +75,30 @@
     return () => viewerScroll.set(null);
   });
 
-  // Track reading progress on every scroll event while a doc is open.
+  // Track reading progress while a doc is open. A scroll fires many events
+  // per frame (and each write walks the whole progress map), so only the
+  // latest position is recorded, once per animation frame.
   $effect(() => {
     const el = scrollEl;
     const currentDoc = $doc;
     if (!el || !currentDoc) return;
+    let frame: number | null = null;
+    let latest = 0;
     const onScroll = () => {
       const max = el.scrollHeight - el.clientHeight;
       if (max <= 0) return; // no scrollable content yet
-      const ratio = el.scrollTop / max;
-      recordProgress(currentDoc.path, ratio);
+      latest = el.scrollTop / max;
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        recordProgress(currentDoc.path, latest);
+      });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
   });
 
   // Re-attach mode: while $reattachTarget is set, the next non-empty

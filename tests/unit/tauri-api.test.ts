@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 import { invoke } from '@tauri-apps/api/core';
 import {
   openFileDialog,
+  prefetchDocument,
   readDocument,
   writeSidecar,
   pushRecent,
@@ -83,6 +84,37 @@ describe('tauri-api wrapper', () => {
     const result = await readDocument('/tmp/x.md');
     expect(result.sidecarRaw).toBeNull();
     expect(result.sidecarUnreadable).toBe(true);
+  });
+
+  it('a prefetched read is used once, then the disk is asked again', async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      path: '/tmp/p.md',
+      dir: '/tmp',
+      markdown: '# early',
+      sidecar_raw: null,
+      sha256: 'abc',
+      bytes: 7,
+    });
+    prefetchDocument('/tmp/p.md');
+    expect((await readDocument('/tmp/p.md')).markdown).toBe('# early');
+    expect(invoke).toHaveBeenCalledTimes(1);
+    await readDocument('/tmp/p.md');
+    // The second read (a reload after an outside edit) must see the disk.
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('a prefetch for another path is not used', async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      path: '/tmp/q.md',
+      dir: '/tmp',
+      markdown: '# q',
+      sidecar_raw: null,
+      sha256: 'abc',
+      bytes: 3,
+    });
+    prefetchDocument('/tmp/other.md');
+    await readDocument('/tmp/q.md');
+    expect(invoke).toHaveBeenCalledTimes(2); // both asked
   });
 
   it('writeSidecar forwards mdPath and json', async () => {
