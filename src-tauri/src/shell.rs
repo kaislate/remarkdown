@@ -184,7 +184,7 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
 pub fn reveal_in_folder(path: String) -> Result<(), CommandError> {
     // Only documents are ever shown (tabs, recent files), and the shell is
     // handed only that document or the folder it is in (reveal_target).
-    crate::doc_paths::document_path(&path)?;
+    remarkdown::doc_paths::document_path(&path)?;
     let target = reveal_target(Path::new(&path))
         .ok_or_else(|| CommandError::Io(format!("the folder of {path} no longer exists")))?;
     #[cfg(windows)]

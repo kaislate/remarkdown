@@ -79,7 +79,7 @@ fn user_file_mode(target: &Path, dir: &Path) -> Option<u32> {
             let new = new_file_mode(dir)?;
             // Never reach into a link that leaves this machine: the target's
             // metadata could wait on a stalled share (and sign in to it).
-            if crate::asset_protocol::links_off_this_machine(target) {
+            if crate::path_safety::links_off_this_machine(target) {
                 return Some(new);
             }
             match std::fs::metadata(target) {

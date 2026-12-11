@@ -24,7 +24,7 @@ pub fn load_json(app: &tauri::AppHandle) -> Result<Option<String>, CommandError>
 
 pub fn save_json(app: &tauri::AppHandle, json: &str) -> Result<(), CommandError> {
     let p = progress_path(app)?;
-    crate::sidecar::atomic_write(&p, json.as_bytes())
+    remarkdown::sidecar::atomic_write(&p, json.as_bytes())
         .map_err(|e| CommandError::Io(e.to_string()))?;
     Ok(())
 }

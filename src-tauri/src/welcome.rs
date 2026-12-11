@@ -27,7 +27,7 @@ pub fn ensure(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
         Err(_) => true,
     };
     if needs_write {
-        crate::sidecar::atomic_write(&p, WELCOME_MARKDOWN.as_bytes())
+        remarkdown::sidecar::atomic_write(&p, WELCOME_MARKDOWN.as_bytes())
             .map_err(|e| CommandError::Io(e.to_string()))?;
         // Drop the sidecar so old annotations don't dangle off prior
         // content. ENOENT is fine — there may not have been one.

@@ -11,7 +11,7 @@
 
 use serde_json::{json, Value};
 
-use crate::commands::CommandError;
+use crate::error::CommandError;
 
 #[derive(Debug, PartialEq)]
 pub enum Mode {
@@ -150,7 +150,7 @@ pub fn resolve_document(path: &str) -> Result<String, String> {
             return Err(format!("{} is on another machine: not opened here", p.display()));
         }
     }
-    if crate::asset_protocol::is_automount_path(&p.to_string_lossy()) {
+    if crate::path_safety::is_automount_path(&p.to_string_lossy()) {
         return Err(format!("{} is an automounted folder: not opened here", p.display()));
     }
     Ok(p.to_string_lossy().into_owned())
@@ -161,7 +161,7 @@ pub fn resolve_document(path: &str) -> Result<String, String> {
 /// the file).
 pub fn summary_of(path: &str) -> Result<Value, String> {
     let path = resolve_document(path)?;
-    let read = crate::commands::read_document_blocking(path)
+    let read = crate::document::read_document_blocking(path)
         .map_err(|e| match e {
             CommandError::Io(m) => m,
             other => format!("{other}"),

@@ -164,9 +164,9 @@ fn call(name: &str, args: &Value) -> Result<String, String> {
     }
 }
 
-fn io_message(e: crate::commands::CommandError) -> String {
+fn io_message(e: crate::error::CommandError) -> String {
     match e {
-        crate::commands::CommandError::Io(m) => m,
+        crate::error::CommandError::Io(m) => m,
         other => format!("{other}"),
     }
 }
@@ -176,15 +176,15 @@ fn io_message(e: crate::commands::CommandError) -> String {
 // own sha and size are kept current, as the app does when it saves.
 fn change(path: &str, f: impl FnOnce(&mut Vec<Value>) -> Result<(), String>) -> Result<(), String> {
     let path = crate::cli::resolve_document(path)?;
-    let read = crate::commands::read_document_blocking(path.clone()).map_err(io_message)?;
+    let read = crate::document::read_document_blocking(path.clone()).map_err(io_message)?;
     // A file that can't be read is not an empty one: writing here would
     // replace annotations this server never saw.
     if read.sidecar_unreadable {
         return Err("the annotations file can't be read (not text, too large, or not an ordinary file); open the document in remarkdown to back it up first".into());
     }
     let expected = match &read.sidecar_sha256 {
-        Some(sha) => crate::commands::SidecarExpect::Sha(sha.clone()),
-        None => crate::commands::SidecarExpect::Absent,
+        Some(sha) => crate::document::SidecarExpect::Sha(sha.clone()),
+        None => crate::document::SidecarExpect::Absent,
     };
     let name = read.path.split(|c| c == '\\' || c == '/').last().unwrap_or(&read.path).to_string();
     let mut sidecar: Value = match &read.sidecar_raw {
@@ -210,13 +210,13 @@ fn change(path: &str, f: impl FnOnce(&mut Vec<Value>) -> Result<(), String>) -> 
     }
     let json = serde_json::to_string_pretty(&sidecar).map_err(|e| e.to_string())? + "\n";
     // The app refuses a sidecar over its limit whole; never write one.
-    if json.len() as u64 > crate::commands::SIDECAR_LIMIT {
+    if json.len() as u64 > crate::document::SIDECAR_LIMIT {
         return Err("that would make the annotations file too large for remarkdown to open".into());
     }
     // Through the app's own guarded write: it refuses with Conflict if the
     // file changed since the read above (the running app saved meanwhile).
-    crate::commands::write_sidecar_blocking(path, json, expected).map_err(|e| match e {
-        crate::commands::CommandError::Conflict(_) => {
+    crate::document::write_sidecar_blocking(path, json, expected).map_err(|e| match e {
+        crate::error::CommandError::Conflict(_) => {
             "the annotations file changed while this was being written; read it again and retry".to_string()
         }
         other => io_message(other),
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(a["text"], "The words.");
 
         // And the app reads the same file: it is a valid sidecar.
-        let app = crate::commands::read_document_blocking(path.clone()).unwrap();
+        let app = crate::document::read_document_blocking(path.clone()).unwrap();
         assert!(app.sidecar_raw.unwrap().contains("Check this."));
 
         let id = a["id"].as_str().unwrap();
