@@ -13,7 +13,7 @@
 
 </div>
 
-![Status: 0.9.2](https://img.shields.io/badge/status-0.9.2-2ea44f)
+![Status: 0.9.3](https://img.shields.io/badge/status-0.9.3-2ea44f)
 ![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0078D4)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri)
 ![Built with Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte)
@@ -21,17 +21,17 @@
 
 ---
 
-## 🎉 New in 0.9.2: faster and lighter
+## 🎉 New in 0.9.3: built for working with an assistant
 
-- **⚡ Opens sooner.** The window appears when it's ready, with no white flash, the splash leaves once your document is on screen, and a document you double-click is read while the settings load.
-- **📦 Fetches less at startup.** Maths and code colouring load only when a document has any: most documents never fetch them.
-- **🪶 Tabs you aren't using go to sleep.** Past a handful of loaded documents, the least recently used ones let go of their page, annotations and file watcher, and are read again when you switch to them.
-- **🧈 Smoother scrolling**, saves that never stall the window, and updated dependencies.
-- **📜 MIT licensed.**
+- **🧠 Notes an assistant can understand.** Annotations carry the lines they cover, and can carry an author, status, tags and replies - and anything else a tool adds is kept, not dropped on save.
+- **📋 Copy for AI.** Right-click a selection (or the page) to copy the file and lines, the quoted words, the surrounding text and the notes already there, as one prompt.
+- **🔒 No silent overwrites.** If another program changes the annotations file while it's open, saving asks first - keep yours (theirs is set aside beside the document) or take theirs.
+- **📝 Review files, both ways.** Export every annotation as a readable review, and import one back, merged by id.
+- **💻 A command line and an MCP server.** `remarkdown-cli --annotations notes.md [--json]`, `--mcp` for AI IDE sessions, and a Download for it in **Settings → About → Command-line & AI tools**.
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
-**[Everything in 0.9.2, and every earlier release →](CHANGELOG.md)**
+**[Everything in 0.9.3, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -311,6 +311,9 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
+- **0.9.3**:
+  - Annotation metadata and source lines, Copy for AI, review export/import, and conflict-protected annotation saves.
+  - A console CLI with an MCP server, downloadable from the app.
 - **0.9.2**:
   - Faster startup and scrolling, maths and code colouring fetched on demand, sleeping tabs, and the MIT license.
 - **0.9.1**:

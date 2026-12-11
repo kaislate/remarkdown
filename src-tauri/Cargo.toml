@@ -3,7 +3,7 @@ name = "remarkdown"
 # Two binaries now (the desktop app and the console CLI): the Tauri CLI
 # bundles this one.
 default-run = "remarkdown"
-version = "0.9.2"
+version = "0.9.3"
 description = "Markdown reader with PDF-style annotations"
 license = "MIT"
 edition = "2021"

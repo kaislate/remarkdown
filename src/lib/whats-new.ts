@@ -8,7 +8,7 @@
 
 import type { Settings } from './settings-schema';
 
-export const WHATS_NEW_VERSION = '0.9.2';
+export const WHATS_NEW_VERSION = '0.9.3';
 
 export interface WhatsNewPage {
   id: string;
@@ -25,18 +25,18 @@ export interface WhatsNewPage {
 export function whatsNewPages(): WhatsNewPage[] {
   return [
     {
-      id: 'opens-sooner',
-      title: 'Opens sooner',
+      id: 'notes-for-ai',
+      title: 'Notes an assistant can read and answer',
       body:
-        'The window now appears only when it is ready, so there is no white flash, and the splash leaves as soon as your document is on screen. A document you double-click is read while the app is still loading its settings, and maths or code colouring is fetched only when a document actually has some.',
-      depiction: 'splash',
+        'Your marks now say where they are in the file, and keep an author, status, tags or a reply if a tool adds them - nothing is dropped on save. Copy for AI (right-click) hands a passage, its place and its notes to any assistant as one prompt, and the re.marks panel can export the whole set as a review file and read one back.',
+      depiction: 'marginalia',
     },
     {
-      id: 'tabs-sleep',
-      title: 'Tabs you are not using go to sleep',
+      id: 'cli-mcp',
+      title: 'A command line, and an MCP server',
       body:
-        'Past a handful of open documents, the ones you have not looked at in a while let go of their page, annotations and file watcher. Their tab stays exactly where it was, and switching back to one reads it again. Long sessions stay light without losing your place.',
-      depiction: 'restore',
+        'The console build (Settings → About → Command-line & AI tools) runs remarkdown-cli --annotations notes.md to list what is marked, and --mcp to let an AI IDE session read and answer your notes through the Model Context Protocol. It is downloaded from this release and signature-checked before it is saved.',
+      depiction: 'updates',
     },
   ];
 }
@@ -45,7 +45,7 @@ export const WHATS_NEW_PAGES = whatsNewPages();
 
 // The rest of this version, in a line, under the last page.
 export const ALSO_NEW =
-  'Also in 0.9.2: smoother scrolling, saves that no longer stall the window, updated dependencies, and an MIT license.';
+  'Also in 0.9.3: annotations are never overwritten quietly when another program changes them, and the Rust dependencies were updated past their advisories.';
 
 // -1, 0 or 1, comparing dotted version numbers part by part ("v" ignored,
 // missing parts are 0, an empty version is older than any other).

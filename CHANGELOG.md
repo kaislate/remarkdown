@@ -4,6 +4,49 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
+## 0.9.3 — 🤖 Made for working with an assistant
+
+*Released 2026-12-11 · [v0.9.3](https://github.com/kaislate/remarkdown/releases/tag/v0.9.3)*
+
+**remarkdown can now take notes from an AI, and give them back.** Your annotations say where they are in the file, an assistant can read and answer them, and the app ships a console command line and an MCP server that AI IDE sessions can talk to. A stable release.
+
+### 🧠 Annotations an assistant can read
+
+- Each annotation may carry an **author, status, tags, a reply and its source lines** - and any other field a tool adds is kept as it is, instead of being dropped on the next save.
+- The annotations file records **the lines each mark covers**, refreshed whenever remarkdown saves, so a tool reading it can name the place without the document open.
+- The re.marks panel can **mark a note resolved** (and reopen it).
+
+### 📋 Copy for AI
+
+- Right-click a selection (or the page) and choose **Copy for AI**: the file and lines, the quoted words, the surrounding text and the notes already on that passage, as one prompt for any assistant.
+
+### 🔒 Your annotations are never overwritten quietly
+
+- If another program (an assistant, a sync client) changes the annotations file while it is open here, saving stops and asks: **keep yours** - the other version is set aside beside the document, never deleted - or **use theirs**. The tab can't be closed or unloaded until you decide.
+
+### 📝 Reviews, both ways
+
+- **Export review** writes every annotation as a readable Markdown file beside the document, with a JSON block at the end; **Import review** reads one back and merges it by id, updating notes and status. The same load limits as a normal annotations file are enforced.
+
+### 💻 A command line, and an MCP server
+
+- **`remarkdown-cli --annotations notes.md [--json]`** prints what's marked in a document; **`--mcp`** runs a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout (no port, no network listener) with `read_annotations`, `add_note` and `set_note_status`; `--help` and `--version` too.
+- The console build is a separate binary (`remarkdown-cli`, 339 KB against the app's 13.9 MB) so Windows terminals wait for it and its exit codes work.
+- **Settings → About → Command-line & AI tools** offers it for download: fetched from this release, checked against the updater's signature before it is saved, with a ready-made MCP configuration to copy.
+
+### 🔒 Security
+
+- `cargo audit` is clean of vulnerabilities (19 were fixed by updating the Rust tree); the remaining npm advisories are three low-severity KaTeX ones with no fix published.
+- The annotations download is verified with the same minisign key the updater trusts; the MCP server and CLI were reviewed adversarially (an unreadable annotations file is never overwritten, writes are conditional on the version read, input lines are capped, and paths that would reach another machine are refused).
+
+### 🔧 Fixes
+
+- A document whose annotations file cannot be read is no longer treated as one with none.
+- Formula and footnote serialization in the editor no longer merges with the line above after an update.
+- Nested class-diagram namespaces and ER relationship labels of `end` keep drawing as mermaid does.
+
+---
+
 ## 0.9.2 — ⚡ Faster to open, lighter in memory
 
 *Released 2026-12-10 · [v0.9.2](https://github.com/kaislate/remarkdown/releases/tag/v0.9.2)*
