@@ -104,3 +104,38 @@ jobs:
           args: >-
             ${{ matrix.args }}
             ${{ env.PRERELEASE == 'true' && env.NO_UPDATER_ARTIFACTS || '' }}
+
+      # The console CLI (headless commands + MCP server) is a package of its
+      # own; it goes up beside the installers so the app can fetch it from
+      # Settings (addon.rs). Signed with the same key the updater trusts, so
+      # the app accepts only one we made. Pre-releases skip it: /latest/
+      # never points at them, so the app's download never sees them.
+      - name: Build, sign and upload the console CLI
+        if: env.PRERELEASE != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # One binary for both architectures, as the app is universal.
+            cargo build --release -p remarkdown-cli --target aarch64-apple-darwin
+            cargo build --release -p remarkdown-cli --target x86_64-apple-darwin
+            lipo -create -output remarkdown-cli-macos-universal \
+              target/aarch64-apple-darwin/release/remarkdown-cli \
+              target/x86_64-apple-darwin/release/remarkdown-cli
+            asset=remarkdown-cli-macos-universal
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            cargo build --release -p remarkdown-cli
+            cp target/release/remarkdown-cli.exe remarkdown-cli-windows-x64.exe
+            asset=remarkdown-cli-windows-x64.exe
+          else
+            cargo build --release -p remarkdown-cli
+            cp target/release/remarkdown-cli remarkdown-cli-linux-x64
+            asset=remarkdown-cli-linux-x64
+          fi
+          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" "$asset"
+          gh release upload "v$version" "$asset" "$asset.sig" --clobber

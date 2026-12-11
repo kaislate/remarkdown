@@ -262,9 +262,12 @@ remarkdown is made to work alongside an assistant, in both directions:
 
 **From a terminal or an IDE**
 
-The console build is `remarkdown-cli` (built beside the app; the desktop
-`remarkdown` takes the same flags when its output is redirected, but Windows
-shells don't wait for a GUI app):
+The console build is `remarkdown-cli`: get it from **Settings → About →
+Command-line & AI tools → Download** (it is fetched from this app's own release
+and its signature checked first), or build it with
+`cargo build --release -p remarkdown-cli`. The desktop `remarkdown` takes the
+same flags when its output is redirected, but Windows shells don't wait for a
+GUI app:
 
 ```bash
 remarkdown-cli --annotations notes.md          # what's marked, one line each

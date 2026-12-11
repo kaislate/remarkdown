@@ -27,6 +27,12 @@ thiserror = "2"
 directories = "6"
 tokio = { version = "1", features = ["sync"] }
 percent-encoding = "2"
+# The in-app download of the console CLI (addon.rs): the same HTTP and TLS
+# the updater already links, so nothing new is compiled in.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+minisign-verify = "0.2"
+base64 = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

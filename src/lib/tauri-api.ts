@@ -315,3 +315,9 @@ export async function openExternal(url: string): Promise<void> {
 export async function desktopEnv(): Promise<{ os: OS; tiling: boolean }> {
   return await invoke<{ os: OS; tiling: boolean }>('desktop_env');
 }
+
+// Downloads the console CLI (the headless commands and the MCP server) and
+// returns where it was saved (addon.rs verifies its signature first).
+export async function downloadCli(): Promise<{ path: string }> {
+  return await invoke<{ path: string }>('download_cli');
+}
