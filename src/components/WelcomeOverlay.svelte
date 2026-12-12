@@ -301,6 +301,13 @@
     -webkit-user-select: none;
   }
 
+  /* The page's own text softens too: a backdrop blur alone doesn't read as
+     one over the article's text in WebView2. The article holds nothing
+     fixed, so a filter here is safe. */
+  :global(body.tutorial-active .viewer) {
+    filter: blur(1.6px);
+  }
+
   .overlay {
     position: fixed;
     inset: 0;
