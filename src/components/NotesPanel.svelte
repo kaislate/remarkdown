@@ -104,9 +104,12 @@
     }
     const name = (d.path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '');
     if (!name) return;
+    const wanted = d.path;
     backlinksBusy = true;
     try {
       const hits = await searchVault(root, `[[${name}`);
+      // Another document was shown meanwhile: these are not its links.
+      if (get(doc)?.path !== wanted) return;
       // A substring search over-matches ([[Notes]] for [[Note]]): the line
       // must really name this note (optionally with a folder, a label or a
       // section).

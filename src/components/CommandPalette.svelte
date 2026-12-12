@@ -14,6 +14,7 @@
   import { formatShortcut } from '../lib/shortcuts';
   import { fuzzy } from '../lib/fuzzy';
   import { get } from 'svelte/store';
+  import { activeModal } from '../stores/modals';
 
   interface Command {
     id: string;
@@ -71,8 +72,19 @@
     c.run();
   }
 
+  // Keeps the stepped-through row in view.
+  let listEl = $state<HTMLUListElement | null>(null);
+  $effect(() => {
+    void index;
+    void results;
+    listEl?.querySelector('li.on')?.scrollIntoView?.({ block: 'nearest' });
+  });
+
   function onkeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
+    if (e.key === 'Tab') {
+      // The overlay is the whole focus: Tab doesn't wander into the page.
+      e.preventDefault();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       open = false;
     } else if (e.key === 'ArrowDown') {
@@ -91,6 +103,11 @@
   function onWindowKeydown(e: KeyboardEvent): void {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'p') return;
     e.preventDefault();
+    // A dialog owns the keyboard; one palette at a time.
+    if (get(activeModal)) return;
+    switcherOpen.set(false);
+    vaultSearchOpen.set(false);
+    findOpen.set(false);
     open = !open;
   }
 </script>
@@ -101,7 +118,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="palette-scrim" role="presentation" onclick={() => (open = false)}>
-    <div class="palette" role="dialog" tabindex="-1" aria-label="Command palette" onclick={(e) => e.stopPropagation()}>
+    <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label="Command palette" onclick={(e) => e.stopPropagation()}>
       <input
         bind:this={input}
         bind:value={query}
@@ -113,7 +130,7 @@
       {#if results.length === 0}
         <div class="empty">Nothing matches “{query}”.</div>
       {:else}
-        <ul>
+        <ul bind:this={listEl}>
           {#each results as c, i (c.id)}
             <li class:on={i === index}>
               <button onclick={() => run(c)} onmouseenter={() => (index = i)}>
@@ -124,7 +141,7 @@
           {/each}
         </ul>
       {/if}
-      <div class="hint">Enter runs · Esc closes · vault: {get(vaultRoot) ?? 'none'}</div>
+      <div class="hint">Enter runs · Esc closes · vault: {$vaultRoot ?? 'none'}</div>
     </div>
   </div>
 {/if}

@@ -3,10 +3,12 @@
   // Works over the vault folder (stores/vault.ts); with none yet it offers
   // to pick one, or to open a single file as before.
   import { get } from 'svelte/store';
-  import { switcherOpen, vaultFiles, vaultRoot, chooseVault } from '../stores/vault';
+  import { switcherOpen, vaultFiles, vaultRoot, vaultSearchOpen, chooseVault } from '../stores/vault';
   import { openPaths, openViaDialog } from '../lib/open-files';
   import { fuzzy } from '../lib/fuzzy';
   import type { VaultFile } from '../lib/tauri-api';
+  import { activeModal } from '../stores/modals';
+  import { findOpen } from '../stores/find';
 
   let query = $state('');
   let index = $state(0);
@@ -41,8 +43,19 @@
     void openPaths([file.path]);
   }
 
+  // Keeps the stepped-through row in view.
+  let listEl = $state<HTMLUListElement | null>(null);
+  $effect(() => {
+    void index;
+    void results;
+    listEl?.querySelector('li.on')?.scrollIntoView?.({ block: 'nearest' });
+  });
+
   function onkeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
+    if (e.key === 'Tab') {
+      // The overlay is the whole focus: Tab doesn't wander into the page.
+      e.preventDefault();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       close();
     } else if (e.key === 'ArrowDown') {
@@ -61,7 +74,11 @@
   async function onWindowKeydown(e: KeyboardEvent): Promise<void> {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
     e.preventDefault();
+    // A dialog owns the keyboard; one palette at a time.
+    if (get(activeModal)) return;
     if (!get(vaultRoot) && !(await chooseVault())) return;
+    vaultSearchOpen.set(false);
+    findOpen.set(false);
     switcherOpen.update((v) => !v);
   }
 </script>
@@ -72,7 +89,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="palette-scrim" role="presentation" onclick={close}>
-    <div class="palette" role="dialog" tabindex="-1" aria-label="Quick switcher" onclick={(e) => e.stopPropagation()}>
+    <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label="Quick switcher" onclick={(e) => e.stopPropagation()}>
       <input
         bind:this={input}
         bind:value={query}
@@ -89,7 +106,7 @@
       {:else if results.length === 0}
         <div class="empty">Nothing matches “{query}”.</div>
       {:else}
-        <ul>
+        <ul bind:this={listEl}>
           {#each results as file, i (file.path)}
             <li class:on={i === index}>
               <button onclick={() => open(file)} onmouseenter={() => (index = i)}>

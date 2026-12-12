@@ -52,9 +52,10 @@ export async function listMarkdownFiles(root: string): Promise<VaultFile[]> {
   return await invoke<VaultFile[]>('list_markdown_files', { root });
 }
 
-// Case-insensitive text search, one entry per matching line.
-export async function searchVault(root: string, query: string): Promise<VaultMatch[]> {
-  return await invoke<VaultMatch[]>('search_vault', { root, query });
+// Case-insensitive text search, one entry per matching line. `path` keeps
+// only files whose vault path contains it (applied before the result cap).
+export async function searchVault(root: string, query: string, path?: string): Promise<VaultMatch[]> {
+  return await invoke<VaultMatch[]>('search_vault', { root, query, path: path ?? null });
 }
 
 // #tags across the vault, most used first.

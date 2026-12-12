@@ -3,7 +3,9 @@
   // each, and the vault's tags when nothing is typed (click one to search
   // it). `path:` narrows the results to files whose path contains it.
   import { get } from 'svelte/store';
-  import { vaultRoot, vaultSearchOpen, vaultTagList, chooseVault } from '../stores/vault';
+  import { vaultFiles, vaultRoot, vaultSearchOpen, vaultTagList, chooseVault, switcherOpen } from '../stores/vault';
+  import { activeModal } from '../stores/modals';
+  import { findOpen } from '../stores/find';
   import { searchVault, type VaultMatch } from '../lib/tauri-api';
   import { openPaths } from '../lib/open-files';
 
@@ -15,7 +17,16 @@
 
   const pathFilter = $derived(/(?:^|\s)path:(\S+)/i.exec(query)?.[1]?.toLowerCase() ?? '');
   const text = $derived(query.replace(/(?:^|\s)path:\S+/gi, ' ').trim());
-  const shown = $derived(pathFilter ? results.filter((r) => r.rel.toLowerCase().includes(pathFilter)) : results);
+  // A path: with nothing else lists the files it names (from the vault's
+  // already-loaded list) rather than searching for an empty text.
+  const shown = $derived.by((): VaultMatch[] => {
+    if (text) return results;
+    if (!pathFilter) return [];
+    return $vaultFiles
+      .filter((f) => f.rel.toLowerCase().includes(pathFilter))
+      .slice(0, 200)
+      .map((f) => ({ path: f.path, rel: f.rel, line: 1, text: '' }));
+  });
 
   $effect(() => {
     if (!$vaultSearchOpen) return;
@@ -25,10 +36,12 @@
     void Promise.resolve().then(() => input?.focus());
   });
 
-  // Debounced: the search reads every file of the vault.
+  // Debounced: the search reads every file of the vault (the backend stops
+  // an older one when a newer arrives).
   $effect(() => {
     const root = $vaultRoot;
     const wanted = text;
+    const inPath = pathFilter;
     if (!$vaultSearchOpen) return;
     if (!root || !wanted) {
       results = [];
@@ -37,7 +50,7 @@
     const mine = ++seq;
     const timer = setTimeout(async () => {
       try {
-        const found = await searchVault(root, wanted);
+        const found = await searchVault(root, wanted, inPath || undefined);
         if (mine === seq) {
           results = found;
           index = 0;
@@ -47,6 +60,14 @@
       }
     }, 150);
     return () => clearTimeout(timer);
+  });
+
+  // Keeps the stepped-through row in view.
+  let listEl = $state<HTMLUListElement | null>(null);
+  $effect(() => {
+    void index;
+    void shown;
+    listEl?.querySelector('li.on')?.scrollIntoView?.({ block: 'nearest' });
   });
 
   $effect(() => {
@@ -63,7 +84,10 @@
   }
 
   function onkeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
+    if (e.key === 'Tab') {
+      // The overlay is the whole focus: Tab doesn't wander into the page.
+      e.preventDefault();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       close();
     } else if (e.key === 'ArrowDown') {
@@ -82,7 +106,11 @@
   async function onWindowKeydown(e: KeyboardEvent): Promise<void> {
     if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
     e.preventDefault();
+    // A dialog owns the keyboard; one palette at a time.
+    if (get(activeModal)) return;
     if (!get(vaultRoot) && !(await chooseVault())) return;
+    switcherOpen.set(false);
+    findOpen.set(false);
     vaultSearchOpen.update((v) => !v);
   }
 </script>
@@ -93,7 +121,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="palette-scrim" role="presentation" onclick={close}>
-    <div class="palette" role="dialog" tabindex="-1" aria-label="Search the vault" onclick={(e) => e.stopPropagation()}>
+    <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label="Search the vault" onclick={(e) => e.stopPropagation()}>
       <input
         bind:this={input}
         bind:value={query}
@@ -116,7 +144,7 @@
       {:else if shown.length === 0}
         <div class="empty">Nothing matches “{text}”.</div>
       {:else}
-        <ul>
+        <ul bind:this={listEl}>
           {#each shown as m, i (m.path + ':' + m.line)}
             <li class:on={i === index}>
               <button onclick={() => open(m)} onmouseenter={() => (index = i)}>

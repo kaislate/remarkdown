@@ -44,6 +44,8 @@ const VAULT_FILE_LIMIT: usize = 20_000;
 const VAULT_READ_LIMIT: u64 = 2 * 1024 * 1024;
 const SEARCH_RESULT_LIMIT: usize = 200;
 const TAG_LIMIT: usize = 200;
+// Distinct tags counted before the rest are ignored (see vault_tags_blocking).
+const TAG_TRACK_LIMIT: usize = 5_000;
 
 #[derive(Serialize)]
 pub struct VaultFile {
@@ -67,15 +69,45 @@ pub async fn open_folder_dialog(app: tauri::AppHandle) -> Result<Option<String>,
 
 fn check_vault_root(root: &str) -> Result<PathBuf, CommandError> {
     let p = PathBuf::from(root);
-    if !p.is_absolute() || !p.is_dir() {
+    if !p.is_absolute() {
         return Err(CommandError::Io("not a folder".into()));
     }
+    // The string first: merely looking a network path up connects to it (and
+    // on Windows signs in to it with the user's account).
     if remarkdown::path_safety::is_network_or_device_path(root)
         || remarkdown::path_safety::is_automount_path(root)
     {
         return Err(CommandError::Io("a folder on another machine is not scanned".into()));
     }
+    // Reaching one through a link (a junction to a share, a folder in /net)
+    // is the same reach, and is checked before the folder is looked at too.
+    if remarkdown::path_safety::links_off_this_machine(&p) {
+        return Err(CommandError::Io("a folder on another machine is not scanned".into()));
+    }
+    if !p.is_dir() {
+        return Err(CommandError::Io("not a folder".into()));
+    }
     Ok(p)
+}
+
+// Reads the first `limit` bytes of a file (a huge note is still searched, up
+// to the limit, rather than skipped whole).
+fn read_prefix(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = open_to_read(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::other("not an ordinary file"));
+    }
+    let mut out = Vec::with_capacity(meta.len().min(limit) as usize);
+    file.take(limit).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+// The same check read_document does, for a file the vault listed a moment
+// ago: it may have been swapped for a link since.
+fn readable_document(path: &Path) -> bool {
+    remarkdown::doc_paths::check_readable(path, remarkdown::doc_paths::is_document_path).is_ok()
 }
 
 // Every Markdown document under `root`, in path order. Symlinked folders are
@@ -111,7 +143,14 @@ fn vault_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 fn rel_to(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+    let s = path.strip_prefix(root).unwrap_or(path).to_string_lossy().into_owned();
+    // '/' as the vault's separator, on Windows too (elsewhere a backslash is
+    // part of the file name).
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s
+    }
 }
 
 #[tauri::command]
@@ -139,25 +178,56 @@ pub struct VaultMatch {
     pub text: String,
 }
 
+// The newest search; an older one that is still running sees it changed and
+// stops (typing must not queue whole-vault reads).
+static SEARCH_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[tauri::command]
-pub async fn search_vault(root: String, query: String) -> Result<Vec<VaultMatch>, CommandError> {
+pub async fn search_vault(
+    root: String,
+    query: String,
+    path: Option<String>,
+) -> Result<Vec<VaultMatch>, CommandError> {
+    use std::sync::atomic::Ordering;
+    let mine = SEARCH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     on_blocking_thread(move || -> Result<Vec<VaultMatch>, CommandError> {
         let root = check_vault_root(&root)?;
-        Ok(search_vault_blocking(&root, &query)?)
+        Ok(search_vault_blocking(&root, &query, path.as_deref(), || {
+            SEARCH_GENERATION.load(Ordering::SeqCst) == mine
+        })?)
     })
     .await?
 }
 
-fn search_vault_blocking(root: &Path, query: &str) -> std::io::Result<Vec<VaultMatch>> {
+// `in_path`: only files whose vault path contains it (the path: filter,
+// applied before the result cap so a narrow folder isn't lost past it).
+// `keep_going` is asked between files: false means a newer search replaced
+// this one.
+fn search_vault_blocking(
+    root: &Path,
+    query: &str,
+    in_path: Option<&str>,
+    keep_going: impl Fn() -> bool,
+) -> std::io::Result<Vec<VaultMatch>> {
     let needle = query.trim().to_lowercase();
+    let in_path = in_path.unwrap_or("").trim().to_lowercase();
     let mut out = Vec::new();
     if needle.is_empty() {
         return Ok(out);
     }
     for path in vault_files(root)? {
-        let Ok(bytes) = read_capped(&path, VAULT_READ_LIMIT) else { continue };
-        let Ok(text) = String::from_utf8(bytes) else { continue };
+        if !keep_going() {
+            return Ok(out);
+        }
         let rel = rel_to(root, &path);
+        if !in_path.is_empty() && !rel.to_lowercase().contains(&in_path) {
+            continue;
+        }
+        if !readable_document(&path) {
+            continue;
+        }
+        let Ok(bytes) = read_prefix(&path, VAULT_READ_LIMIT) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
         for (i, line) in text.lines().enumerate() {
             if !line.to_lowercase().contains(&needle) {
                 continue;
@@ -166,7 +236,9 @@ fn search_vault_blocking(root: &Path, query: &str) -> std::io::Result<Vec<VaultM
                 path: path.to_string_lossy().into_owned(),
                 rel: rel.clone(),
                 line: (i + 1) as u32,
-                text: line.trim().chars().take(240).collect(),
+                // Long enough to hold a whole ordinary line (a backlink can be
+                // far along it); the lists show it shortened.
+                text: line.trim().chars().take(2000).collect(),
             });
             if out.len() >= SEARCH_RESULT_LIMIT {
                 return Ok(out);
@@ -194,7 +266,10 @@ pub async fn vault_tags(root: String) -> Result<Vec<VaultTag>, CommandError> {
 fn vault_tags_blocking(root: &Path) -> std::io::Result<Vec<VaultTag>> {
     let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     for path in vault_files(root)? {
-        let Ok(bytes) = read_capped(&path, VAULT_READ_LIMIT) else { continue };
+        if !readable_document(&path) {
+            continue;
+        }
+        let Ok(bytes) = read_prefix(&path, VAULT_READ_LIMIT) else { continue };
         let Ok(text) = String::from_utf8(bytes) else { continue };
         let chars: Vec<char> = text.chars().collect();
         for i in 0..chars.len() {
@@ -218,7 +293,12 @@ fn vault_tags_blocking(root: &Path) -> std::io::Result<Vec<VaultTag>> {
             if tag.is_empty() || tag.chars().next().is_some_and(|c| c.is_ascii_digit()) {
                 continue;
             }
-            *counts.entry(tag.to_lowercase()).or_default() += 1;
+            let tag = tag.to_lowercase();
+            // A tag-dense vault must not fill memory before the list is cut.
+            if counts.len() >= TAG_TRACK_LIMIT && !counts.contains_key(&tag) {
+                continue;
+            }
+            *counts.entry(tag).or_default() += 1;
         }
     }
     let mut tags: Vec<VaultTag> = counts.into_iter().map(|(tag, count)| VaultTag { tag, count }).collect();
@@ -939,13 +1019,53 @@ mod tests {
         fs::create_dir_all(dir.path().join("sub")).unwrap();
         fs::write(dir.path().join("a.md"), b"# Title\n\nSomething HERE and there\n").unwrap();
         fs::write(dir.path().join("sub/b.md"), b"nothing here\n").unwrap();
-        let hits = search_vault_blocking(dir.path(), "here").unwrap();
+        let hits = search_vault_blocking(dir.path(), "here", None, || true).unwrap();
         assert_eq!(hits.len(), 2);
         assert_eq!((hits[0].rel.as_str(), hits[0].line), ("a.md", 3));
         assert_eq!(hits[0].text, "Something HERE and there");
         assert_eq!((hits[1].rel.as_str(), hits[1].line), ("sub/b.md", 1));
         // An empty query finds nothing (it would find all of it).
-        assert!(search_vault_blocking(dir.path(), "  ").unwrap().is_empty());
+        assert!(search_vault_blocking(dir.path(), "  ", None, || true).unwrap().is_empty());
+        // path: narrows before the result cap.
+        let sub = search_vault_blocking(dir.path(), "here", Some("SUB"), || true).unwrap();
+        assert_eq!(sub.len(), 1);
+        assert_eq!(sub[0].rel, "sub/b.md");
+        // A newer search (keep_going false) stops the walk.
+        assert!(search_vault_blocking(dir.path(), "here", None, || false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_vault_root_is_checked_before_it_is_looked_at() {
+        let dir = tempdir().unwrap();
+        assert!(check_vault_root(&dir.path().to_string_lossy()).is_ok());
+        let file = dir.path().join("a.md");
+        fs::write(&file, b"x").unwrap();
+        assert!(check_vault_root(&file.to_string_lossy()).is_err()); // not a folder
+        assert!(check_vault_root("relative/folder").is_err());
+        #[cfg(windows)]
+        assert!(check_vault_root(r"\\attacker.invalid\share").is_err());
+        #[cfg(unix)]
+        assert!(check_vault_root("/net/attacker.invalid/x").is_err());
+    }
+
+    // A folder that is really another machine's (a link into /net) is
+    // refused before it is looked at.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_root_linking_into_net_is_refused() {
+        let dir = tempdir().unwrap();
+        let link = dir.path().join("vault");
+        std::os::unix::fs::symlink("/net/attacker.invalid/export", &link).unwrap();
+        assert!(check_vault_root(&link.to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn a_big_note_is_read_up_to_the_limit() {
+        let dir = tempdir().unwrap();
+        let big = dir.path().join("big.md");
+        fs::write(&big, vec![b'a'; (VAULT_READ_LIMIT + 10) as usize]).unwrap();
+        let got = read_prefix(&big, VAULT_READ_LIMIT).unwrap();
+        assert_eq!(got.len() as u64, VAULT_READ_LIMIT);
     }
 
     #[test]
