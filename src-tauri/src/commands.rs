@@ -3,7 +3,8 @@ use std::fs;
 use tauri_plugin_dialog::DialogExt;
 #[cfg(test)]
 use sha2::{Digest, Sha256};
-#[cfg(test)]
+// Only the Windows-only test block uses it.
+#[cfg(all(test, windows))]
 use std::path::Path;
 
 use remarkdown::doc_paths::{check_readable, document_path, is_document_path};
