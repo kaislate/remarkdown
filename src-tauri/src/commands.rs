@@ -135,6 +135,83 @@ fn aliases_of(text: &str) -> Vec<String> {
     out
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+pub struct VaultLink {
+    pub from: String,
+    pub to: String,
+}
+
+// The targets of [[…]] and ![[…]] in a text (before any | or #).
+fn wiki_targets(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("[[") {
+        let start = from + i + 2;
+        let Some(j) = text[start..].find("]]") else { break };
+        let target = text[start..start + j]
+            .split(['|', '#'])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !target.is_empty() {
+            out.push(target.to_string());
+        }
+        from = start + j + 2;
+    }
+    out
+}
+
+/// Which notes link to which, for the graph view: each [[…]] resolved the way
+/// a click resolves it (file name, path without extension, or an alias).
+#[tauri::command]
+pub async fn vault_links(root: String) -> Result<Vec<VaultLink>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<VaultLink>, CommandError> {
+        let root = check_vault_root(&root)?;
+        Ok(vault_links_blocking(&root)?)
+    })
+    .await?
+}
+
+fn vault_links_blocking(root: &Path) -> std::io::Result<Vec<VaultLink>> {
+    let files = vault_files(root)?;
+    // What a [[name]] can mean, lower-cased: the file's name, its path from
+    // the vault without the extension, or one of its aliases.
+    let mut by_name: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+    for path in &files {
+        let rel = rel_to(root, path);
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+        by_name.entry(stem).or_insert_with(|| path.clone());
+        let no_ext = rel.rsplit_once('.').map(|(a, _)| a).unwrap_or(&rel).to_lowercase();
+        by_name.entry(no_ext).or_insert_with(|| path.clone());
+        if let Ok(bytes) = read_prefix(path, 4096) {
+            if let Ok(text) = String::from_utf8(bytes) {
+                for alias in aliases_of(&text) {
+                    by_name.entry(alias.to_lowercase()).or_insert_with(|| path.clone());
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for path in &files {
+        if !readable_document(path) {
+            continue;
+        }
+        let Ok(bytes) = read_prefix(path, VAULT_READ_LIMIT) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let from = path.to_string_lossy().into_owned();
+        for target in wiki_targets(&text) {
+            if let Some(to) = by_name.get(&target.to_lowercase()) {
+                if *to != *path {
+                    out.push(VaultLink { from: from.clone(), to: to.to_string_lossy().into_owned() });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.from.cmp(&b.from).then(a.to.cmp(&b.to)));
+    out.dedup_by(|a, b| a.from == b.from && a.to == b.to);
+    Ok(out)
+}
+
 /// Creates `path` with `markdown` only if nothing is there, and says whether
 /// it did. A daily note must never replace one that exists - even one that
 /// can't be read right now (locked, syncing) - and checking then writing
@@ -1358,6 +1435,34 @@ mod tests {
         // Not a document: refused.
         let other = dir.path().join("x.txt");
         assert!(create_document_if_missing_blocking(other.to_string_lossy().into_owned(), "x".into()).is_err());
+    }
+
+    #[test]
+    fn the_vaults_links_resolve_by_name_path_and_alias() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("A.md"), b"# A\n\n[[B]] and [[sub/C]] and [[Alias of D]] and [[missing]]\n").unwrap();
+        fs::write(dir.path().join("B.md"), b"# B\n\n![[A]]\n").unwrap();
+        fs::write(dir.path().join("sub/C.md"), b"# C\n").unwrap();
+        fs::write(dir.path().join("D.md"), b"---\naliases: [Alias of D]\n---\n# D\n").unwrap();
+        let pairs: Vec<(String, String)> = vault_links_blocking(dir.path())
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let name = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string();
+                (name(&l.from), name(&l.to))
+            })
+            .collect();
+        // By full path: B, D, sub/C. Unresolved targets are left out.
+        assert_eq!(
+            pairs,
+            [
+                ("A.md".to_string(), "B.md".to_string()),
+                ("A.md".to_string(), "D.md".to_string()),
+                ("A.md".to_string(), "C.md".to_string()),
+                ("B.md".to_string(), "A.md".to_string()),
+            ]
+        );
     }
 
     #[test]

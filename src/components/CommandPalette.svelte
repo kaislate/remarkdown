@@ -10,7 +10,7 @@
   import { toggleEditMode } from '../stores/edit-mode';
   import { toggleTabsShown } from '../lib/tab-visibility';
   import { openViaDialog } from '../lib/open-files';
-  import { chooseVault, openDailyNote, refreshVault, switcherOpen, vaultFiles, vaultSearchOpen, vaultRoot } from '../stores/vault';
+  import { chooseVault, graphOpen, openDailyNote, refreshVault, switcherOpen, vaultFiles, vaultSearchOpen, vaultRoot } from '../stores/vault';
   import { editorInsert } from '../stores/editor-insert';
   import { editMode } from '../stores/edit-mode';
   import { activeSession } from '../stores/sessions';
@@ -43,6 +43,7 @@
     { id: 'zoom-reset', label: 'Reset the zoom', hint: formatShortcut('Ctrl+0'), run: () => resetZoom() },
     { id: 'vault-open', label: 'Open a folder as the vault…', run: () => void chooseVault() },
     { id: 'vault-refresh', label: 'Refresh the vault', run: () => void refreshVault() },
+    { id: 'graph', label: 'Graph view', run: () => graphOpen.set(true) },
     { id: 'daily', label: "Today's note", run: () => void openDailyNote() },
     { id: 'settings', label: 'Settings', run: () => openModal({ kind: 'settings' }) },
     { id: 'whats-new', label: "What's new", run: () => openModal({ kind: 'whats-new' }) },

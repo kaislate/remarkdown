@@ -37,6 +37,16 @@ export interface CssSnippet {
   css: string;
 }
 
+export interface VaultLink {
+  from: string;
+  to: string;
+}
+
+// Which notes link to which (for the graph view).
+export async function vaultLinks(root: string): Promise<VaultLink[]> {
+  return await invoke<VaultLink[]>('vault_links', { root });
+}
+
 // The user's own CSS from the snippets folder, and where that folder is.
 export async function loadCssSnippets(): Promise<CssSnippet[]> {
   return await invoke<CssSnippet[]>('load_css_snippets');
