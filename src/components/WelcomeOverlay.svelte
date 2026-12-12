@@ -325,11 +325,11 @@
     inset: 0;
     pointer-events: none;
     z-index: 80;
-    backdrop-filter: blur(5px) saturate(0.85);
-    -webkit-backdrop-filter: blur(5px) saturate(0.85);
-    /* Deep: the tips are the thing to read, and the controls they point at
-       are still outlined by the arrows and their own edges. */
-    background: rgba(11, 10, 18, 0.72);
+    backdrop-filter: blur(8px) saturate(0.85);
+    -webkit-backdrop-filter: blur(8px) saturate(0.85);
+    /* Deep, and softened: the tips are the thing to read, and the controls
+       they point at are still outlined by the arrows and their own edges. */
+    background: rgba(11, 10, 18, 0.78);
   }
 
   /* Tip wrapper: pointer-events: auto so the bubble responds to hover.
