@@ -8,6 +8,7 @@
   import { layoutGraph, type Point } from '../lib/graph-layout';
   import { openPaths } from '../lib/open-files';
   import { doc } from '../stores/doc';
+  import { focusTrap } from '../lib/focus-trap';
 
   // Enough to see a shape; the box holds this many notes.
   const MAX_NODES = 200;
@@ -19,10 +20,16 @@
   let pos = $state<Point[]>([]);
   let truncated = $state(false);
   let loading = $state(false);
+  // A slow first scan must not land on top of a newer one.
+  let generation = 0;
 
   const here = (n: VaultFile) => n.path === $doc?.path;
 
   async function load(root: string): Promise<void> {
+    const mine = ++generation;
+    // Before any await: the list as it is when the graph opens (a refresh
+    // may still be running).
+    const all = get(vaultFiles);
     loading = true;
     let links: VaultLink[] = [];
     try {
@@ -30,12 +37,12 @@
     } catch {
       links = [];
     }
+    if (mine !== generation) return;
     const linked = new Set<string>();
     for (const l of links) {
       linked.add(l.from);
       linked.add(l.to);
     }
-    const all = $vaultFiles;
     const current = get(doc)?.path;
     // Connected notes first (and the one being read), then the rest.
     const shown = [
@@ -81,6 +88,12 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(e) => {
+    if ($graphOpen && e.key === 'Escape') graphOpen.set(false);
+  }}
+/>
+
 {#if $graphOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -91,10 +104,8 @@
       aria-modal="true"
       aria-label="Graph of the vault"
       tabindex="-1"
+      use:focusTrap
       onclick={(e) => e.stopPropagation()}
-      onkeydown={(e) => {
-        if (e.key === 'Escape') graphOpen.set(false);
-      }}
     >
       <header>
         <span>
@@ -104,9 +115,11 @@
         <button aria-label="Close the graph" onclick={() => graphOpen.set(false)}>&#x00D7;</button>
       </header>
       {#if nodes.length === 0}
-        <p class="empty">Open a folder as the vault (Ctrl+P) to see the notes and how they link.</p>
+        <p class="empty">
+          {#if loading}Laying it out…{:else}Open a folder as the vault (Ctrl+P) to see the notes and how they link.{/if}
+        </p>
       {:else}
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Notes and their links">
+        <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Notes and their links">
           {#each edges as [a, b]}
             <line x1={pos[a].x} y1={pos[a].y} x2={pos[b].x} y2={pos[b].y} />
           {/each}
@@ -116,6 +129,7 @@
               class:here={here(n)}
               transform={`translate(${pos[i].x},${pos[i].y})`}
               role="button"
+              aria-label={n.name}
               tabindex="0"
               onclick={() => openNote(n)}
               onkeydown={(e) => onNodeKey(e, n)}
@@ -140,7 +154,8 @@
   .scrim {
     position: fixed;
     inset: 0;
-    z-index: 300;
+    /* Above every dialog (the modals go to 320). */
+    z-index: 330;
     display: grid;
     place-items: center;
     background: rgba(0, 0, 0, 0.42);

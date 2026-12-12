@@ -165,50 +165,100 @@ fn wiki_targets(text: &str) -> Vec<String> {
 /// a click resolves it (file name, path without extension, or an alias).
 #[tauri::command]
 pub async fn vault_links(root: String) -> Result<Vec<VaultLink>, CommandError> {
+    use std::sync::atomic::Ordering;
+    let mine = SEARCH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     on_blocking_thread(move || -> Result<Vec<VaultLink>, CommandError> {
         let root = check_vault_root(&root)?;
-        Ok(vault_links_blocking(&root)?)
+        Ok(vault_links_blocking(&root, || {
+            SEARCH_GENERATION.load(Ordering::SeqCst) == mine
+        })?)
     })
     .await?
 }
 
-fn vault_links_blocking(root: &Path) -> std::io::Result<Vec<VaultLink>> {
+// Bounds: a vault of files full of [[…]] must not fill memory, and a graph
+// of more edges than this is a hairball anyway.
+const MAX_LINK_TARGETS_PER_FILE: usize = 2_000;
+const MAX_GRAPH_EDGES: usize = 20_000;
+
+fn vault_links_blocking(root: &Path, keep_going: impl Fn() -> bool) -> std::io::Result<Vec<VaultLink>> {
     let files = vault_files(root)?;
-    // What a [[name]] can mean, lower-cased: the file's name, its path from
-    // the vault without the extension, or one of its aliases.
-    let mut by_name: std::collections::HashMap<String, PathBuf> = std::collections::HashMap::new();
+    // What a [[name]] can mean (lower-cased): the file's name, its path from
+    // the vault without the extension, or one of its aliases. Several notes
+    // can claim one name.
+    let mut by_name: std::collections::HashMap<String, Vec<PathBuf>> = std::collections::HashMap::new();
+    let known: std::collections::HashMap<String, PathBuf> = files
+        .iter()
+        .map(|p| (p.to_string_lossy().to_lowercase(), p.clone()))
+        .collect();
     for path in &files {
         let rel = rel_to(root, path);
         let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
-        by_name.entry(stem).or_insert_with(|| path.clone());
+        by_name.entry(stem).or_default().push(path.clone());
         let no_ext = rel.rsplit_once('.').map(|(a, _)| a).unwrap_or(&rel).to_lowercase();
-        by_name.entry(no_ext).or_insert_with(|| path.clone());
+        by_name.entry(no_ext).or_default().push(path.clone());
         if let Ok(bytes) = read_prefix(path, 4096) {
-            if let Ok(text) = String::from_utf8(bytes) {
-                for alias in aliases_of(&text) {
-                    by_name.entry(alias.to_lowercase()).or_insert_with(|| path.clone());
-                }
+            // Lossy: the cut may fall in the middle of a character.
+            for alias in aliases_of(&String::from_utf8_lossy(&bytes)) {
+                by_name.entry(alias.to_lowercase()).or_default().push(path.clone());
             }
         }
     }
-    let mut out = Vec::new();
+    for list in by_name.values_mut() {
+        list.sort();
+        list.dedup();
+    }
+
+    // Which note a name means, seen from one: the same rule as the app's
+    // (resolveVaultAlias in src/stores/vault.ts) - a real file of that name,
+    // then the one in the same folder, then a name only one note claims.
+    let resolve = |target: &str, from: &Path| -> Option<PathBuf> {
+        let dir = from.parent();
+        let literal = {
+            let named = Path::new(target);
+            let file = if named.extension().is_some() { target.to_string() } else { format!("{target}.md") };
+            dir?.join(file)
+        };
+        if let Some(found) = known.get(&literal.to_string_lossy().to_lowercase()) {
+            return Some(found.clone());
+        }
+        let name = Path::new(target)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| target.to_string())
+            .to_lowercase();
+        let list = by_name.get(&name)?;
+        let near = list.iter().filter(|p| p.parent() == dir).count();
+        if near == 1 {
+            return list.iter().find(|p| p.parent() == dir).cloned();
+        }
+        (list.len() == 1).then(|| list[0].clone())
+    };
+
+    let mut out: Vec<VaultLink> = Vec::new();
+    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     for path in &files {
+        if !keep_going() || out.len() >= MAX_GRAPH_EDGES {
+            break;
+        }
         if !readable_document(path) {
             continue;
         }
         let Ok(bytes) = read_prefix(path, VAULT_READ_LIMIT) else { continue };
-        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
         let from = path.to_string_lossy().into_owned();
-        for target in wiki_targets(&text) {
-            if let Some(to) = by_name.get(&target.to_lowercase()) {
-                if *to != *path {
-                    out.push(VaultLink { from: from.clone(), to: to.to_string_lossy().into_owned() });
-                }
+        for target in wiki_targets(&text).into_iter().take(MAX_LINK_TARGETS_PER_FILE) {
+            let Some(to) = resolve(&target, path) else { continue };
+            if to == *path {
+                continue;
+            }
+            let to = to.to_string_lossy().into_owned();
+            if seen.insert((from.clone(), to.clone())) {
+                out.push(VaultLink { from: from.clone(), to });
             }
         }
     }
     out.sort_by(|a, b| a.from.cmp(&b.from).then(a.to.cmp(&b.to)));
-    out.dedup_by(|a, b| a.from == b.from && a.to == b.to);
     Ok(out)
 }
 
@@ -1445,7 +1495,7 @@ mod tests {
         fs::write(dir.path().join("B.md"), b"# B\n\n![[A]]\n").unwrap();
         fs::write(dir.path().join("sub/C.md"), b"# C\n").unwrap();
         fs::write(dir.path().join("D.md"), b"---\naliases: [Alias of D]\n---\n# D\n").unwrap();
-        let pairs: Vec<(String, String)> = vault_links_blocking(dir.path())
+        let pairs: Vec<(String, String)> = vault_links_blocking(dir.path(), || true)
             .unwrap()
             .iter()
             .map(|l| {
@@ -1463,6 +1513,42 @@ mod tests {
                 ("B.md".to_string(), "A.md".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn a_link_name_two_notes_claim_is_left_out_but_the_same_folders_one_is_not() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("a")).unwrap();
+        fs::create_dir_all(dir.path().join("b")).unwrap();
+        fs::write(dir.path().join("a/Index.md"), b"# a\n").unwrap();
+        fs::write(dir.path().join("b/Index.md"), b"# b\n").unwrap();
+        fs::write(dir.path().join("From.md"), b"[[Index]]\n").unwrap();
+        // Two notes could be meant: no edge rather than a coin flip.
+        assert!(vault_links_blocking(dir.path(), || true).unwrap().is_empty());
+        // From inside a/, that folder's Index is the one.
+        fs::write(dir.path().join("a/Near.md"), b"[[Index]]\n").unwrap();
+        let links = vault_links_blocking(dir.path(), || true).unwrap();
+        assert_eq!(links.len(), 1);
+        assert!(links[0].from.ends_with("Near.md"), "{}", links[0].from);
+        assert!(links[0].to.ends_with("Index.md"), "{}", links[0].to);
+    }
+
+    #[test]
+    fn link_syntax_corners_do_not_hang_or_double() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("A.md"), b"[[B|label]] [[B#Section]] [[A]] [[unclosed\n").unwrap();
+        fs::write(dir.path().join("B.md"), b"# B\n").unwrap();
+        let links = vault_links_blocking(dir.path(), || true).unwrap();
+        let pairs: Vec<(String, String)> = links
+            .iter()
+            .map(|l| {
+                let name = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string();
+                (name(&l.from), name(&l.to))
+            })
+            .collect();
+        // B twice (label and section) is one edge; the self-link is dropped;
+        // the unclosed one is not a link.
+        assert_eq!(pairs, [("A.md".to_string(), "B.md".to_string())]);
     }
 
     #[test]

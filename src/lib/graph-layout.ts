@@ -19,6 +19,9 @@ export function layoutGraph(
   if (count === 0) return [];
   if (count === 1) return [{ x: width / 2, y: height / 2 }];
 
+  // Sorted: the same graph gives the same picture whatever order its edges
+  // arrived in.
+  edges = [...edges].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const k = Math.sqrt((width * height) / count);
   const radius = Math.min(width, height) * 0.3;
   const pos: Point[] = Array.from({ length: count }, (_, i) => {

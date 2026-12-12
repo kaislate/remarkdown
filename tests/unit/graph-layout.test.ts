@@ -29,8 +29,26 @@ describe('layoutGraph', () => {
     expect(dist(pos[0], pos[1])).toBeLessThan(dist(pos[1], pos[2]));
   });
 
-  it('is deterministic', () => {
+  it('is deterministic, whatever order the edges come in', () => {
     const edges: Array<[number, number]> = [[0, 1], [1, 2], [2, 3], [3, 0]];
+    const reversed = [...edges].reverse();
     expect(layoutGraph(5, edges)).toEqual(layoutGraph(5, edges));
+    expect(layoutGraph(5, reversed)).toEqual(layoutGraph(5, edges));
+  });
+
+  it('ignores self links and edges to nodes that are not there', () => {
+    const pos = layoutGraph(3, [[0, 0], [1, 9], [0, 1]], { width: 400, height: 400 });
+    expect(pos).toHaveLength(3);
+    for (const p of pos) expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+  });
+
+  it('holds up with the most nodes the view shows (200)', () => {
+    const edges = Array.from({ length: 200 }, (_, i) => [i, (i + 1) % 200] as [number, number]);
+    const t = performance.now();
+    const pos = layoutGraph(200, edges);
+    const ms = performance.now() - t;
+    expect(pos).toHaveLength(200);
+    // A guard, not a benchmark: it is a one-off on opening the graph.
+    expect(ms).toBeLessThan(5000);
   });
 });
