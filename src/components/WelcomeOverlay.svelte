@@ -325,8 +325,8 @@
     inset: 0;
     pointer-events: none;
     z-index: 80;
-    backdrop-filter: blur(8px) saturate(0.85);
-    -webkit-backdrop-filter: blur(8px) saturate(0.85);
+    backdrop-filter: blur(14px) saturate(0.85);
+    -webkit-backdrop-filter: blur(14px) saturate(0.85);
     /* Deep, and softened: the tips are the thing to read, and the controls
        they point at are still outlined by the arrows and their own edges. */
     background: rgba(11, 10, 18, 0.78);
@@ -370,7 +370,8 @@
   .label {
     background: linear-gradient(var(--bg-1), var(--bg-1)), var(--glass-fill);
     color: var(--fg-0);
-    border: 1px solid var(--accent-soft);
+    /* Clearer than the usual glass edge: the tips are the point. */
+    border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
     padding: 7px 12px;
     border-radius: 8px;
     max-width: 220px;
@@ -417,7 +418,7 @@
   .bracket-label {
     background: linear-gradient(var(--bg-1), var(--bg-1)), var(--glass-fill);
     color: var(--fg-0);
-    border: 1px solid var(--accent-soft);
+    border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
     padding: 7px 12px;
     border-radius: 8px;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
