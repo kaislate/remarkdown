@@ -90,6 +90,9 @@ export interface DocSession {
   // Where to land once this tab's page is on screen (lib/place.ts): the
   // lines it was opened at, or a link's section. Taken by the Viewer.
   pendingPlace: Place | null;
+  // The tab's colour, picked from its right-click menu. Kept in the session
+  // file, by path, so it is there next launch. Null: no colour.
+  color: string | null;
 }
 
 let counter = 0;
@@ -135,6 +138,7 @@ export function createSession(): DocSession {
     lazyPath: null,
     pendingSidecarNotice: null,
     pendingPlace: null,
+    color: null,
   };
 }
 

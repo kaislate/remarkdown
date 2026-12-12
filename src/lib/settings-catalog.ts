@@ -143,6 +143,18 @@ export const OPTIONS: OptionDef[] = [
     keywords: 'reader minimap map overview position',
   },
   {
+    id: 'setting-reader-switch', section: 'reading', title: 'Enter reader mode when switching tabs', depiction: 'reader',
+    description: 'Clicking another tab takes you into reader mode too. Off, each tab keeps the mode it was in.',
+    control: { type: 'switch', key: 'readerOnTabSwitch' },
+    keywords: 'reader mode tab switch focus',
+  },
+  {
+    id: 'setting-reader-tabs', section: 'reading', title: 'Show the tabs while reading', depiction: 'show-tabs',
+    description: 'The tab bar stays (quiet until you point at it) in reader mode, so you can change documents without leaving the page.',
+    control: { type: 'switch', key: 'readerTabs' },
+    keywords: 'reader tabs tab bar peek switch document',
+  },
+  {
     id: 'setting-reader-cursor-ink', section: 'reading', title: 'Ink from the pointer', depiction: 'cursor-ink',
     description: 'In reader mode, grey ink from the mouse soaks into the paper and dries away. Leak: rest the mouse and a spot spreads until you move on. Trail: drops along its path. Pen: a fine wet line.',
     control: {

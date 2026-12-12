@@ -60,7 +60,7 @@ export async function resumeFileWatcher(session: DocSession = get(activeSession)
 
 // Opens `path` in the active tab.
 export async function loadDocument(path: string): Promise<boolean> {
-  return loadIntoSession(get(activeSession), path);
+  return loadIntoSession(get(activeSession), path, { autoReader: true });
 }
 
 // Says why a document couldn't be opened (read_document's error).
@@ -86,10 +86,13 @@ let loadCounter = 0;
 // malformed-annotations notice until it is, instead of opening it now.
 // `acceptSidecarDisk`: replace the annotations with the file's even though a
 // sidecar conflict is pending (only the user's "use the other version").
+// `autoReader`: this is the user opening a document, so "open documents in
+// reader mode" applies (open-files.ts). A tab read in the background, or
+// reloaded, never enters reader mode by itself.
 export async function loadIntoSession(
   session: DocSession,
   path: string,
-  opts: { force?: boolean; noticeWhenShown?: boolean; acceptSidecarDisk?: boolean } = {},
+  opts: { force?: boolean; noticeWhenShown?: boolean; acceptSidecarDisk?: boolean; autoReader?: boolean } = {},
 ): Promise<boolean> {
   let r;
   try {
@@ -222,8 +225,12 @@ export async function loadIntoSession(
     : null;
 
   // Reader mode and edit mode never go together; "ready to edit" wins.
+  // Only for a document the user is opening (autoReader): a tab read in the
+  // background (a reopened one) must not come up in reader mode when it is
+  // later switched to - "enter reader mode when switching tabs" decides
+  // that, in reader-mode.ts.
   const s = get(settings);
-  if (isNewDocOpen && s.openInFocusMode && !readyToEdit) {
+  if (isNewDocOpen && s.openInFocusMode && !readyToEdit && opts.autoReader) {
     session.readerMode.set(true);
   }
   // "Open documents ready to edit": the tab opens in edit mode but keeps

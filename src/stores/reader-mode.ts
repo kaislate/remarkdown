@@ -12,7 +12,7 @@
 // Per tab: each tab remembers whether it was in reader mode. Proxy onto the
 // active session's store; see sessions.ts.
 import { get } from 'svelte/store';
-import { activeProxy } from './sessions';
+import { activeProxy, activeSession, sessionPath } from './sessions';
 import { editMode } from './edit-mode';
 import { settings } from './settings';
 import { activeModal } from './modals';
@@ -112,6 +112,24 @@ export function installReaderMode(): () => void {
     document.body.dataset.readerTheme = s.readerTheme;
     document.body.classList.toggle('reader-minimap', s.readerMinimap);
     document.body.classList.toggle('reader-nav-left', s.readerNav === 'left');
+    // "Show the tabs while reading" (styles/reader-mode.css keeps them,
+    // quiet until pointed at).
+    document.body.classList.toggle('reader-tabs', s.readerTabs);
+  });
+
+  // "Enter reader mode when switching tabs": the newly shown tab goes into
+  // reader mode too. Off, each tab keeps the mode it was left in - which is
+  // the point of the setting, since a document read in the background no
+  // longer comes up in reader mode by itself (stores/doc.ts).
+  let lastActive = get(activeSession).id;
+  const unsubSwitch = activeSession.subscribe((s) => {
+    if (s.id === lastActive) return;
+    lastActive = s.id;
+    // Only a tab with a document: closing the last one makes an empty
+    // session, and that is not somewhere to start reading.
+    if (sessionPath(s) !== null && get(settings).readerOnTabSwitch && !get(s.editMode) && !get(s.readerMode)) {
+      s.readerMode.set(true);
+    }
   });
 
   window.addEventListener('keydown', onEscape, true);
@@ -119,6 +137,7 @@ export function installReaderMode(): () => void {
   return () => {
     unsubMode();
     unsubTheme();
+    unsubSwitch();
     window.removeEventListener('keydown', onEscape, true);
   };
 }

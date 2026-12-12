@@ -459,7 +459,11 @@ describe('TabBar — right-click menu', () => {
     render(TabBar);
     await rightClick(screen.getAllByRole('tab')[1]);
     expect(screen.getByRole('menu', { name: 'beta actions' })).toBeInTheDocument();
-    expect(items()).toEqual(['Close', 'Close others', 'Close tabs to the right', 'Show in folder', 'Copy path']);
+    expect(items()).toEqual([
+      'Close', 'Close others', 'Close tabs to the right',
+      'Yellow', 'Lilac', 'Mint', 'Sky', 'Rose', 'Amber',
+      'Show in folder', 'Copy path',
+    ]);
   });
 
   it('says "Close tabs below" with tabs on the left', async () => {

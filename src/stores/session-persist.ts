@@ -9,7 +9,7 @@
 
 import { get } from 'svelte/store';
 import { activeSession, createSession, sessionPath, sessions, type DocSession } from './sessions';
-import { activateSession, ensureSessionLoaded, restoringTab, shownTab, switchesSettled } from './tabs';
+import { activateSession, ensureSessionLoaded, restoringTab, samePath, shownTab, switchesSettled } from './tabs';
 import { settings } from './settings';
 import { checkSavedTabs, loadSessionJson, saveSessionJson, windowLabel, type SavedTabCheck } from '../lib/tauri-api';
 import { reportOpenError } from './doc';
@@ -22,10 +22,14 @@ const SAVE_DEBOUNCE_MS = 300;
 export interface SavedSession {
   tabs: string[];
   active: number;
+  // Tab colours by path (only set ones; absent in older files).
+  colors?: Record<string, string>;
 }
 
-export function serializeSession(tabs: string[], active: number): string {
-  return JSON.stringify({ schemaVersion: SCHEMA_VERSION, tabs, active });
+export function serializeSession(tabs: string[], active: number, colors?: Record<string, string>): string {
+  const saved: Record<string, unknown> = { schemaVersion: SCHEMA_VERSION, tabs, active };
+  if (colors && Object.keys(colors).length > 0) saved.colors = colors;
+  return JSON.stringify(saved);
 }
 
 export function parseSession(raw: string | null): SavedSession | null {
@@ -37,13 +41,26 @@ export function parseSession(raw: string | null): SavedSession | null {
     return null;
   }
   if (!parsed || typeof parsed !== 'object') return null;
-  const p = parsed as { schemaVersion?: unknown; tabs?: unknown; active?: unknown };
+  const p = parsed as { schemaVersion?: unknown; tabs?: unknown; active?: unknown; colors?: unknown };
   if (p.schemaVersion !== SCHEMA_VERSION) return null;
   if (!Array.isArray(p.tabs) || !p.tabs.every((t) => typeof t === 'string')) return null;
   const tabs = p.tabs as string[];
   const rawActive = typeof p.active === 'number' && Number.isInteger(p.active) ? p.active : 0;
   const active = rawActive >= 0 && rawActive < tabs.length ? rawActive : 0;
-  return { tabs, active };
+  // A colour is a convenience: a bad one is dropped, not a reason to
+  // restore nothing.
+  const colors: Record<string, string> = {};
+  if (p.colors && typeof p.colors === 'object') {
+    for (const [path, color] of Object.entries(p.colors as Record<string, unknown>)) {
+      // Only a real CSS hex colour (3, 6 or 8 digits): the value goes into a
+      // style attribute.
+      if (typeof color === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)) {
+        colors[path] = color;
+      }
+    }
+  }
+  // Only when there are some: an older file (or none) reads as it always did.
+  return Object.keys(colors).length > 0 ? { tabs, active, colors } : { tabs, active };
 }
 
 // Reopen the saved tabs. Files that no longer exist are skipped silently,
@@ -97,6 +114,9 @@ async function restoreSavedTabsNow(): Promise<void> {
     }
     const session = createSession();
     session.lazyPath = saved.tabs[i];
+    // Colours come back with the tabs, by path (however it was spelled).
+    const color = Object.entries(saved.colors ?? {}).find(([p]) => samePath(p, saved.tabs[i]))?.[1];
+    session.color = color ?? null;
     if (i === saved.active) activeAt = restored.length;
     restored.push(session);
   }
@@ -202,7 +222,12 @@ function currentSnapshot(): string {
   const withDocs = list.filter((s) => sessionPath(s) !== null);
   const tabs = withDocs.map((s) => sessionPath(s)!);
   const active = Math.max(0, withDocs.indexOf(get(activeSession)));
-  return serializeSession(tabs, active);
+  const colors: Record<string, string> = {};
+  for (const s of withDocs) {
+    const path = sessionPath(s);
+    if (s.color && path) colors[path] = s.color;
+  }
+  return serializeSession(tabs, active, colors);
 }
 
 // Set while installSessionAutosave's is in place, which App does once the

@@ -21,17 +21,23 @@
   import { backOut, cubicIn } from 'svelte/easing';
   import { tick } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import { sessions, sessionPath, type DocSession } from '../stores/sessions';
+  import { activeSession, sessions, sessionPath, type DocSession } from '../stores/sessions';
   import {
     activateSession,
     closeSession,
     closeOtherSessions,
     closeSessionsAfter,
     cycleSession,
+    moveSession,
+    runBeforeSwitch,
     shownTab,
   } from '../stores/tabs';
   import { openViaDialog } from '../lib/open-files';
   import { showInFolder, copyPath } from '../lib/file-actions';
+  import { openDocumentWindow } from '../lib/tauri-api';
+  import { addToast } from '../stores/toasts';
+  import { savesSettled } from '../lib/edit-save';
+  import { hasSaveFailed } from '../lib/save';
   import { settings, updateSettings } from '../stores/settings';
   import { activeModal } from '../stores/modals';
   import { readerMode } from '../stores/reader-mode';
@@ -213,6 +219,121 @@
     void closeSession(item.session.id);
   }
 
+  // --- Drag: reorder, or out of the window (it opens in one) --------------
+  let dragId = $state<string | null>(null);
+  let dropAt = $state<{ id: string; after: boolean } | null>(null);
+  let droppedInBar = false;
+  // The pointer left the window during the drag (engines differ on what the
+  // dragend coordinates say), and Esc cancels rather than detaches.
+  let dragOutside = false;
+  let dragCancelled = false;
+
+  function onDragStart(e: DragEvent, item: TabItem) {
+    dragId = item.session.id;
+    droppedInBar = false;
+    dragOutside = false;
+    dragCancelled = false;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', item.path);
+    }
+  }
+
+  function onDragOver(e: DragEvent, item: TabItem) {
+    if (!dragId) return;
+    if (dragId === item.session.id) {
+      // Over itself: no place to drop.
+      dropAt = null;
+      return;
+    }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropAt = {
+      id: item.session.id,
+      after: left ? e.clientY > r.top + r.height / 2 : e.clientX > r.left + r.width / 2,
+    };
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    droppedInBar = true;
+    if (dragId && dropAt && dropAt.id !== dragId) moveSession(dragId, dropAt.id, dropAt.after);
+    dragId = null;
+    dropAt = null;
+  }
+
+  function onDragEnd(e: DragEvent) {
+    const id = dragId;
+    const dropped = droppedInBar;
+    const cancelled = dragCancelled;
+    // Dropped outside the window. WebKit may keep the last in-window
+    // coordinates, so leaving the window is tracked as it happens; Chromium
+    // zeroes them, so those count too.
+    const outside =
+      dragOutside ||
+      e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+    dragId = null;
+    dropAt = null;
+    if (id && !dropped && !cancelled && outside) void detachTab(id);
+  }
+
+  function onWindowDragLeave(e: DragEvent) {
+    if (dragId && e.relatedTarget === null) dragOutside = true;
+  }
+
+  function onWindowDragOver() {
+    if (dragId) dragOutside = false;
+  }
+
+  function onWindowDragKeydown(e: KeyboardEvent) {
+    if (dragId && e.key === 'Escape') dragCancelled = true;
+  }
+
+  // Opens the tab in a window of its own and closes it here. Its pending work
+  // is written first: the new window reads the file from disk. A tab with a
+  // failed save or a conflict is not moved (its text exists only here).
+  const detaching = new Set<string>();
+  async function detachTab(id: string) {
+    if (detaching.has(id)) return;
+    const session = get(sessions).find((s) => s.id === id);
+    const path = session ? sessionPath(session) : null;
+    if (!session || !path || session.closed) return;
+    detaching.add(id);
+    try {
+      await savesSettled(session);
+      if (session === get(activeSession)) await runBeforeSwitch();
+      if (session.editConflict || session.sidecarConflict || hasSaveFailed(session)) {
+        addToast({ kind: 'warning', message: 'This tab has changes that are not saved yet: settle them first.' });
+        return;
+      }
+      await openDocumentWindow(path);
+      await closeSession(id);
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not open it in a new window: ${String(e)}` });
+    } finally {
+      detaching.delete(id);
+    }
+  }
+
+  // --- Tab colours --------------------------------------------------------
+  const TAB_COLORS: ReadonlyArray<[string, string]> = [
+    ['Yellow', '#ffd25a'],
+    ['Lilac', '#8b7fff'],
+    ['Mint', '#5fd1a6'],
+    ['Sky', '#6fb6ff'],
+    ['Rose', '#ff8b8b'],
+    ['Amber', '#ffb26f'],
+  ];
+
+  function setColor(id: string, color: string | null) {
+    sessions.update((list) => {
+      const s = list.find((x) => x.id === id);
+      if (s) s.color = color;
+      return [...list];
+    });
+  }
+
   function onTabKeydown(e: KeyboardEvent, index: number) {
     const tabs = Array.from(stripEl?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
     const next = left ? 'ArrowDown' : 'ArrowRight';
@@ -317,6 +438,14 @@
         onSelect: () => void closeSessionsAfter(id),
       },
       'separator',
+      ...TAB_COLORS.map(([name, hex]): ContextMenuEntry => ({
+        label: `${name}${item.session.color === hex ? ' ·' : ''}`,
+        onSelect: () => setColor(id, hex),
+      })),
+      ...(item.session.color
+        ? [{ label: 'No colour', onSelect: () => setColor(id, null) } as ContextMenuEntry]
+        : []),
+      'separator',
       { label: 'Show in folder', onSelect: () => void showInFolder(item.path) },
       { label: 'Copy path', onSelect: () => void copyPath(item.path) },
     ];
@@ -327,7 +456,11 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window
+  onkeydown={(e) => { onWindowKeydown(e); onWindowDragKeydown(e); }}
+  ondragleave={onWindowDragLeave}
+  ondragover={onWindowDragOver}
+/>
 
 {#snippet closeButton(item: TabItem)}
   <button
@@ -368,20 +501,30 @@
           <div
             class="tab"
             class:active
+            class:drop-before={dropAt?.id === item.session.id && !dropAt.after}
+            class:drop-after={dropAt?.id === item.session.id && dropAt.after}
             role="tab"
             tabindex={active ? 0 : -1}
             aria-selected={active}
             title={item.path}
+            draggable="true"
             bind:this={tabEls[item.session.id]}
             onclick={() => onTabClick(item)}
             onauxclick={(e) => onAuxClick(e, item)}
             onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
             oncontextmenu={(e) => onTabContextMenu(e, item)}
             onkeydown={(e) => onTabKeydown(e, i)}
+            ondragstart={(e) => onDragStart(e, item)}
+            ondragover={(e) => onDragOver(e, item)}
+            ondrop={onDrop}
+            ondragend={onDragEnd}
             in:grow
             out:shrink
             animate:flip={{ duration: flipDuration() }}
           >
+            {#if item.session.color}
+              <span class="tab-color" style:background={item.session.color} aria-hidden="true"></span>
+            {/if}
             <span class="label">{label(item.path)}</span>
             {@render closeButton(item)}
           </div>
@@ -420,21 +563,32 @@
           <div
             class="tab side-tab"
             class:active
+            class:drop-before={dropAt?.id === item.session.id && !dropAt.after}
+            class:drop-after={dropAt?.id === item.session.id && dropAt.after}
             role="tab"
             tabindex={active ? 0 : -1}
             aria-selected={active}
             title={item.path}
+            draggable="true"
             bind:this={tabEls[item.session.id]}
             onclick={() => onTabClick(item)}
             onauxclick={(e) => onAuxClick(e, item)}
             onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
             oncontextmenu={(e) => onTabContextMenu(e, item)}
             onkeydown={(e) => onTabKeydown(e, i)}
+            ondragstart={(e) => onDragStart(e, item)}
+            ondragover={(e) => onDragOver(e, item)}
+            ondrop={onDrop}
+            ondragend={onDragEnd}
             in:grow
             out:shrink
             animate:flip={{ duration: flipDuration() }}
           >
-            <span class="tab-initial" aria-hidden="true">{initial(name)}</span>
+            <span
+              class="tab-initial"
+              class:colored={!!item.session.color}
+              style:--tab-color={item.session.color ?? 'transparent'}
+              aria-hidden="true">{initial(name)}</span>
             <span class="label">{name}</span>
             {@render closeButton(item)}
           </div>
@@ -616,6 +770,54 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A tab's colour: a dot before its name (the sidebar colours its badge). */
+  .tab-color {
+    flex: 0 0 auto;
+    order: -1;
+    width: 7px;
+    height: 7px;
+    margin-left: -6px;
+    border-radius: 50%;
+  }
+
+  /* Where a dragged tab would land. */
+  .tab.drop-before::after,
+  .tab.drop-after::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    z-index: 2;
+  }
+  /* Inside the tab's own box: .tab clips what sticks out. */
+  .tab.drop-before::after { left: 0; }
+  .tab.drop-after::after { right: 0; }
+  /* The sidebar's drop line is horizontal. */
+  .side-tab.drop-before::after,
+  .side-tab.drop-after::after {
+    left: 4px;
+    right: 4px;
+    top: auto;
+    bottom: auto;
+    width: auto;
+    height: 2px;
+  }
+  .side-tab.drop-before::after { top: -1px; }
+  .side-tab.drop-after::after { bottom: -1px; }
+
+  .tab-initial.colored {
+    border-color: var(--tab-color);
+    color: var(--tab-color);
+  }
+  /* The active row's accent is over it otherwise. */
+  .side-tab.active .tab-initial.colored {
+    color: var(--tab-color);
+    box-shadow: inset 0 0 0 1px var(--tab-color);
   }
 
   .close {
