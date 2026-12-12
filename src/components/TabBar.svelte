@@ -29,9 +29,13 @@
     cycleSession,
     moveSession,
     runBeforeSwitch,
+    samePath,
     shownTab,
   } from '../stores/tabs';
-  import { openViaDialog } from '../lib/open-files';
+  import { openPaths, openViaDialog } from '../lib/open-files';
+  import { doc } from '../stores/doc';
+  import { chooseVault, closeVault, refreshVault, vaultFiles, vaultRoot } from '../stores/vault';
+  import { treeOf, type TreeNode } from '../lib/vault-tree';
   import { showInFolder, copyPath } from '../lib/file-actions';
   import { openDocumentWindow } from '../lib/tauri-api';
   import { addToast } from '../stores/toasts';
@@ -91,7 +95,11 @@
     body.classList.toggle('has-tabs', visible);
     body.classList.toggle('tabs-left', visible && left);
     body.classList.toggle('tab-sidebar-pinned', visible && left && pinned);
-    return () => body.classList.remove('has-tabs', 'tabs-left', 'tab-sidebar-pinned');
+    // The rail of files takes the left strip too (styles/tabs-layout.css),
+    // so the floating buttons and the page move clear of it.
+    body.classList.toggle('vault-rail', $vaultRoot !== null);
+    return () =>
+      body.classList.remove('has-tabs', 'tabs-left', 'tab-sidebar-pinned', 'vault-rail');
   });
 
   // The frosted fade behind top tabs shows only while the page is scrolled
@@ -450,6 +458,67 @@
   function togglePinned() {
     updateSettings({ tabSidebarPinned: !pinned });
   }
+
+  // --- Vault files --------------------------------------------------------
+  // The vault as a tree above the tabs (in either layout: with top tabs the
+  // sidebar is just a rail in the page's left margin, opening on hover).
+  // Folders start open; a click folds one.
+  const tree = $derived(treeOf($vaultFiles));
+  let folded = $state<Set<string>>(new Set());
+
+  // Folds belong to one vault.
+  $effect(() => {
+    void $vaultRoot;
+    folded = new Set();
+  });
+
+  function toggleFolder(key: string): void {
+    const next = new Set(folded);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    folded = next;
+  }
+
+  // What is shown: the tree in order, folds respected, at most this many rows
+  // (a 20,000-note vault must not put 20,000 buttons in the page).
+  const MAX_ROWS = 500;
+  interface VaultRow { key: string; name: string; path: string | null; depth: number }
+  const rows = $derived.by((): VaultRow[] => {
+    const out: VaultRow[] = [];
+    const walk = (nodes: TreeNode[], prefix: string, depth: number): void => {
+      for (const node of nodes) {
+        if (out.length >= MAX_ROWS) return;
+        if (node.path === null) {
+          const key = `${prefix}${node.name}/`;
+          out.push({ key, name: node.name, path: null, depth });
+          if (!folded.has(key)) walk(node.children, key, depth + 1);
+        } else {
+          out.push({ key: node.path, name: node.name, path: node.path, depth });
+        }
+      }
+    };
+    walk(tree, '', 0);
+    return out;
+  });
+  const tooMany = $derived(rows.length >= MAX_ROWS);
+
+  // One tab stop for the whole list; the arrow keys move through it.
+  let focusedRow = $state(0);
+  function onRowKeydown(e: KeyboardEvent, i: number): void {
+    const go = (to: number): void => {
+      focusedRow = to;
+      void Promise.resolve().then(() => treeEl?.querySelector<HTMLElement>(`[data-row="${to}"]`)?.focus());
+    };
+    if (e.key === 'ArrowDown') go(Math.min(rows.length - 1, i + 1));
+    else if (e.key === 'ArrowUp') go(Math.max(0, i - 1));
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(rows.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      (e.currentTarget as HTMLElement).click();
+    }
+  }
+  let treeEl = $state<HTMLElement | null>(null);
 </script>
 
 <svelte:window
@@ -469,8 +538,7 @@
   </button>
 {/snippet}
 
-{#if visible}
-  {#if !left}
+{#if visible && !left}
     <!-- Purely a backdrop for text scrolling under the tabs: never takes
          the pointer, so the drag region underneath keeps working. -->
     <div class="tab-haze" class:shown={scrolled} aria-hidden="true"></div>
@@ -542,10 +610,62 @@
         <span aria-hidden="true">+</span>
       </button>
     </div>
-  {:else}
-    <!-- Not ".rail": global edit/reader-mode rules hide the tool rail by
-         that class name. -->
-    <nav class="tab-sidebar" class:pinned aria-label="Tabs">
+{/if}
+
+{#if $vaultRoot || (visible && left)}
+  <!-- Not ".rail": global edit/reader-mode rules hide the tool rail by
+       that class name. Shown with no tabs too, for the vault's files: a rail
+       in the page's left margin that opens on hover (pinned only with tabs
+       on the left, where the page makes room for it). -->
+  <nav class="tab-sidebar" class:pinned={visible && left && pinned} aria-label={$vaultRoot ? 'Files and tabs' : 'Tabs'}>
+    {#if $vaultRoot}
+      <div class="vault-files">
+        <div class="vault-head">
+          <span class="vault-glyph" aria-hidden="true">▤</span>
+          <span class="label">Files</span>
+          <button class="mini" aria-label="Refresh the file list" title="Refresh" onclick={() => void refreshVault()}>&#x21bb;</button>
+          <button class="mini" aria-label="Open another folder" title="Open another folder" onclick={() => void chooseVault()}>&#x2026;</button>
+          <button class="mini" aria-label="Close the vault" title="Close the vault" onclick={closeVault}>&#x00d7;</button>
+        </div>
+        <div class="tree" bind:this={treeEl} role="list" aria-label="Files">
+          {#each rows as row, i (row.key)}
+            {#if row.path === null}
+              <button
+                class="side-row tree-row"
+                data-row={i}
+                style:--depth={row.depth}
+                tabindex={i === focusedRow ? 0 : -1}
+                aria-expanded={!folded.has(row.key)}
+                onclick={() => toggleFolder(row.key)}
+                onkeydown={(e) => onRowKeydown(e, i)}
+                onfocus={() => (focusedRow = i)}
+              >
+                <span class="tree-twisty" aria-hidden="true">{folded.has(row.key) ? '▸' : '▾'}</span>
+                <span class="label">{row.name}</span>
+              </button>
+            {:else}
+              <button
+                class="side-row tree-row"
+                data-row={i}
+                class:active={!!$doc && row.path !== null && samePath($doc.path, row.path)}
+                style:--depth={row.depth}
+                tabindex={i === focusedRow ? 0 : -1}
+                title={row.path}
+                onclick={() => row.path && void openPaths([row.path])}
+                onkeydown={(e) => onRowKeydown(e, i)}
+                onfocus={() => (focusedRow = i)}
+              >
+                <span class="label">{row.name}</span>
+              </button>
+            {/if}
+          {/each}
+          {#if tooMany}
+            <p class="tree-more">The first {MAX_ROWS} are shown.</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    {#if visible && left}
       <div
         class="side-list"
         role="tablist"
@@ -619,8 +739,8 @@
         </span>
         <span class="label">{pinned ? 'Collapse' : 'Keep open'}</span>
       </button>
-    </nav>
-  {/if}
+    {/if}
+  </nav>
 {/if}
 
 {#if menu}
@@ -1026,6 +1146,83 @@
 
   .pin-toggle {
     margin-top: auto;
+  }
+
+  /* ---- Vault files (in the sidebar) ------------------------------------- */
+  .vault-files {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 45%;
+    gap: 2px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .vault-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 2px 7px;
+    color: var(--fg-2);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .vault-head .label { flex: 1 1 auto; }
+  .mini {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--fg-2);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .mini:hover { background: var(--glass-fill); color: var(--fg-0); }
+  .tree {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .tree::-webkit-scrollbar { display: none; }
+  .tree-row {
+    height: 24px;
+    padding-left: calc(6px + var(--depth, 0) * 11px);
+    font-size: 12px;
+  }
+  .tree-row.active { color: var(--fg-0); background: var(--glass-fill); }
+  .tree-twisty {
+    flex: 0 0 10px;
+    color: var(--fg-2);
+    font-size: 9px;
+    line-height: 1;
+  }
+  .tree-more {
+    margin: 4px 8px;
+    color: var(--fg-2);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+  }
+  /* The rail's hint when it is collapsed: a folder mark, and nothing to click. */
+  .vault-glyph {
+    display: none;
+    color: var(--fg-2);
+    font-size: 12px;
+    line-height: 1;
+  }
+  .tab-sidebar:not(.pinned):not(:hover):not(:has(:focus-visible)) .vault-glyph {
+    display: inline;
+  }
+  .tab-sidebar:not(.pinned):not(:hover):not(:has(:focus-visible)) .tree-row,
+  .tab-sidebar:not(.pinned):not(:hover):not(:has(:focus-visible)) .mini {
+    visibility: hidden;
+    pointer-events: none;
   }
   .pin-icon {
     flex: 0 0 22px;

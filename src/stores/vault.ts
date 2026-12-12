@@ -32,21 +32,44 @@ export const vaultTagList = writable<VaultTag[]>([]);
 export const switcherOpen = writable(false);
 export const vaultSearchOpen = writable(false);
 
+// A refresh asked twice (the button and the palette) must not let the older
+// answer land last.
+let generation = 0;
+
 export async function refreshVault(): Promise<void> {
   const root = get(vaultRoot);
+  const mine = ++generation;
   if (!root) {
     vaultFiles.set([]);
     vaultTagList.set([]);
     return;
   }
   try {
-    vaultFiles.set(await listMarkdownFiles(root));
-    vaultTagList.set(await vaultTags(root));
+    const files = await listMarkdownFiles(root);
+    const tags = await vaultTags(root);
+    if (mine !== generation) return;
+    vaultFiles.set(files);
+    vaultTagList.set(tags);
   } catch {
     // Gone, moved, or no longer readable: nothing to show (the path stays,
     // so a fixed folder comes back).
+    if (mine !== generation) return;
     vaultFiles.set([]);
     vaultTagList.set([]);
+  }
+}
+
+// Forget the vault: no more rail, files or tags (the folder itself is
+// untouched).
+export function closeVault(): void {
+  generation += 1;
+  vaultRoot.set(null);
+  vaultFiles.set([]);
+  vaultTagList.set([]);
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // nothing stored anyway
   }
 }
 

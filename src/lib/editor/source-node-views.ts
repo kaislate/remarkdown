@@ -14,7 +14,7 @@ import 'katex/dist/katex.min.css';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorView, NodeView } from 'prosemirror-view';
 import SourcePopover, { type SourcePopoverState } from '../../components/SourcePopover.svelte';
-import { frontMatterFields } from '../markdown-it-frontmatter';
+import { frontMatterFields, setFrontMatterValue } from '../front-matter';
 import { formatShortcut } from '../shortcuts';
 import { resolveImageSrc } from '../image-paths';
 
@@ -120,7 +120,9 @@ abstract class SourceNodeView implements NodeView {
     if (node.type !== this.node.type) return false;
     const changed = node.attrs !== this.node.attrs;
     this.node = node;
-    if (changed) this.render();
+    // Never rebuild under a field being typed in: it would lose the focus
+    // and the text. The next render catches up.
+    if (changed && !this.dom.contains(document.activeElement)) this.render();
     return true;
   }
 
@@ -139,8 +141,11 @@ abstract class SourceNodeView implements NodeView {
     this.popoverHost = null;
   }
 
-  stopEvent(): boolean {
-    return false;
+  stopEvent(e: Event): boolean {
+    // A form control inside a node view is the page's, not the editor's:
+    // its keys must not reach the editor's keymap (Backspace would delete
+    // text at the document's own selection).
+    return !!(e.target as Element | null)?.closest?.('input, textarea');
   }
   ignoreMutation(): boolean {
     return true;
@@ -193,9 +198,11 @@ export class MathBlockView extends SourceNodeView {
 
 export class FrontMatterView extends SourceNodeView {
   protected title = 'Document details';
-  protected hint = 'One “name: value” per line';
+  protected hint = 'One "name: value" per line';
   constructor(node: PMNode, view: EditorView, getPos: () => number | undefined) {
     super(node, view, getPos, 'div', 'front-matter front-matter-block');
+    // Form controls inside: not a button around them.
+    this.dom.setAttribute('role', 'group');
   }
   protected text() {
     return String(this.node.attrs.content).replace(/\n$/, '');
@@ -203,12 +210,70 @@ export class FrontMatterView extends SourceNodeView {
   protected attrsFor(text: string) {
     return { content: text.endsWith('\n') || !text ? text : `${text}\n` };
   }
+  // Clicking the card's own surface opens the raw editor; a field still being
+  // typed in is committed first (its change event runs on blur).
+  open(): void {
+    (this.dom.querySelector('input:focus') as HTMLInputElement | null)?.blur();
+    super.open();
+  }
+  // The plain fields are editable in place (one value at a time, the rest of
+  // the block kept as written); anything else - a list, a nested map, a block
+  // scalar - is shown as it is, and the card's Edit opens the raw editor.
   protected render() {
-    const rows = frontMatterFields(String(this.node.attrs.content))
-      .map((f) => `<dt>${escapeHtml(f.key)}</dt><dd>${escapeHtml(f.value)}</dd>`)
+    const content = () => String(this.node.attrs.content);
+    const rows = frontMatterFields(content())
+      .map((f) => {
+        const id = `fm-${f.line}`;
+        const name = `<dt><label for="${id}">${escapeHtml(f.key)}</label></dt>`;
+        return f.complex
+          ? `${name}<dd class="fixed">${escapeHtml(f.raw || '(empty)')}</dd>`
+          : `${name}<dd><input id="${id}" data-line="${f.line}" value="${escapeHtml(f.value)}" spellcheck="false"></dd>`;
+      })
       .join('');
-    this.dom.innerHTML = `<div class="front-matter-summary">Document details</div><dl>${rows}</dl>`;
-    this.dom.title = 'Document details — click to change';
+    this.dom.innerHTML =
+      `<div class="front-matter-summary">Document details ` +
+      `<button type="button" class="edit-raw" aria-label="Edit the document details as text">Edit</button></div><dl>${rows}</dl>`;
+    this.dom.title = 'Document details - click to change';
+    for (const input of this.dom.querySelectorAll<HTMLInputElement>('input')) {
+      // The card itself opens the raw editor on a press.
+      input.addEventListener('mousedown', (e) => e.stopPropagation());
+      input.addEventListener('click', (e) => e.stopPropagation());
+      // Escaping must not write anything back (the value shown is not
+      // always the raw one).
+      let reverting = false;
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          input.blur();
+          this.view.focus();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          reverting = true;
+          const line = Number(input.dataset.line);
+          input.value = frontMatterFields(content()).find((f) => f.line === line)?.value ?? '';
+          input.blur();
+        } else if (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey)) {
+          // A save must not run on the text from before this edit.
+          input.blur();
+        }
+      });
+      input.addEventListener('change', () => {
+        if (reverting) {
+          reverting = false;
+          return;
+        }
+        const before = content();
+        const next = setFrontMatterValue(before, Number(input.dataset.line), input.value);
+        const pos = this.getPos();
+        if (pos === undefined || next === before) return;
+        this.view.dispatch(
+          this.view.state.tr.setNodeMarkup(pos, undefined, {
+            ...this.node.attrs,
+            content: next.endsWith('\n') ? next : `${next}\n`,
+          }),
+        );
+      });
+    }
   }
 }
 

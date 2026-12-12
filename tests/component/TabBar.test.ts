@@ -28,6 +28,7 @@ import { revealInFolder } from '../../src/lib/tauri-api';
 import { settings } from '../../src/stores/settings';
 import { openViaDialog } from '../../src/lib/open-files';
 import { createSession, sessions, activeSession, type DocSession } from '../../src/stores/sessions';
+import { vaultFiles, vaultRoot } from '../../src/stores/vault';
 import { updateSettings, resetSettings } from '../../src/stores/settings';
 import { openModal, closeModal } from '../../src/stores/modals';
 import { toasts, clearToasts } from '../../src/stores/toasts';
@@ -466,6 +467,32 @@ describe('TabBar — right-click menu', () => {
       'Yellow', 'Lilac', 'Mint', 'Sky', 'Rose', 'Amber',
       'Show in folder', 'Copy path',
     ]);
+  });
+
+  it('shows the vault files in the sidebar, and a folder folds', async () => {
+    vaultRoot.set('C:\\v');
+    vaultFiles.set([
+      { path: 'C:\\v\\a.md', rel: 'a.md', name: 'a', aliases: [] },
+      { path: 'C:\\v\\sub\\b.md', rel: 'sub/b.md', name: 'b', aliases: [] },
+    ]);
+    try {
+      render(TabBar);
+      const tree = screen.getByRole('list', { name: 'Files' });
+      expect(tree.textContent).toContain('sub');
+      expect(tree.textContent).toContain('b');
+      const folder = () => screen.getByRole('button', { name: 'sub' });
+      expect(folder()).toHaveAttribute('aria-expanded', 'true');
+      await fireEvent.click(folder());
+      expect(folder()).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'b.md' })).toBeNull();
+      // And the folder opens again.
+      await fireEvent.click(folder());
+      expect(folder()).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.queryByRole('button', { name: 'b.md' })).not.toBeNull();
+    } finally {
+      vaultRoot.set(null);
+      vaultFiles.set([]);
+    }
   });
 
   it('dragging a tab over another reorders them', async () => {

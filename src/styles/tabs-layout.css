@@ -20,6 +20,12 @@ body.has-tabs.tabs-left:not(.reader-mode) {
 body.has-tabs.tabs-left.tab-sidebar-pinned:not(.reader-mode) {
   --tab-side-w: 200px;
 }
+/* The vault's file rail takes the same left strip when the tabs aren't there
+   (top tabs, or no tabs): the page and the floating buttons move clear of
+   it, as they do for the tabs' sidebar. */
+body.vault-rail:not(.tabs-left):not(.reader-mode) {
+  --tab-side-w: 52px;
+}
 
 /* Editing under top tabs: the formatting toolbar sticks below them and
    below the menu button's row (it reaches 52px, and the toolbar starts

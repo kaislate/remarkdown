@@ -120,7 +120,10 @@ test('Formula: opens straight away with a live preview, and saves as TeX', async
 
 test('the details card opens its text to change', async ({ page }) => {
   await page.locator('.edit-mode-toggle').click();
-  await page.locator('.editor-surface .front-matter-block').click();
+  // The summary line, not the card's middle: that is a field now (the fields
+  // are edited in place; the Edit button and the rest of the card open the
+  // raw editor).
+  await page.locator('.editor-surface .front-matter-summary').click();
   const pop = page.getByRole('dialog', { name: 'Edit document details' });
   await expect(pop.locator('textarea')).toHaveValue('title: Structure');
   await pop.locator('textarea').fill('title: Structure\nauthor: Me');
