@@ -4,6 +4,7 @@ import taskLists from 'markdown-it-task-lists';
 import subPlugin from 'markdown-it-sub';
 import supPlugin from 'markdown-it-sup';
 import { calloutsPlugin } from './markdown-it-callouts';
+import { wikiLinksPlugin } from './markdown-it-wiki';
 import { frontMatterPlugin } from './markdown-it-frontmatter';
 import { resolveLanguage } from './editor/code-block-languages';
 import { ensureLanguages } from './shiki-highlighter';
@@ -29,6 +30,7 @@ const md = new MarkdownIt({
   .use(subPlugin)
   .use(supPlugin)
   .use(calloutsPlugin)
+  .use(wikiLinksPlugin)
   .use(frontMatterPlugin);
 
 // Mermaid fences become diagram placeholders at markdown-it's fence

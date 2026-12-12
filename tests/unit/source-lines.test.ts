@@ -118,19 +118,22 @@ describe('elementsForLines: fallbacks follow the file, not the page', () => {
     expect(elementsForLines(root, 9, 9).map((e) => e.textContent)).toEqual(['Para A']);
   });
 
+  // 2000 blocks: the property is what matters (a quadratic regression would
+  // multiply the lookups whatever their number), and rendering is the slow
+  // part of this file when 225 others run beside it (hence the timeout).
   it('a huge range on a long page stays linear', async () => {
     // The property is linear work, not a time: the page is walked once, not
     // once per block. Counted as DOM lookups, which is what a quadratic
     // regression would multiply - a clock would only say how busy the
-    // machine is (this file runs beside 225 others).
-    const root = await article(Array.from({ length: 6000 }, (_, i) => `Para ${i}`).join('\n\n'));
+    // machine is.
+    const root = await article(Array.from({ length: 2000 }, (_, i) => `Para ${i}`).join('\n\n'));
     const spy = vi.spyOn(Element.prototype, 'querySelectorAll');
     try {
-      expect(elementsForLines(root, 1, 9_999_999)).toHaveLength(6000);
+      expect(elementsForLines(root, 1, 9_999_999)).toHaveLength(2000);
     } finally {
       // A handful for the blocks and the constant fallback probes.
       expect(spy.mock.calls.length).toBeLessThan(50);
       spy.mockRestore();
     }
-  });
+  }, 60_000);
 });

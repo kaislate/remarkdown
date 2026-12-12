@@ -94,6 +94,28 @@ describe('MarkdownRenderer.render (Shiki)', () => {
   });
 });
 
+describe('MarkdownRenderer.render (wiki links)', () => {
+  it('links [[a note]] to its document, with a label or a #section', async () => {
+    const { html } = await render('See [[Setup]], [[Notes|my notes]] and [[Plan#Steps]].');
+    expect(html).toContain('href="Setup.md"');
+    expect(html).toContain('class="wiki-link"');
+    expect(html).toContain('>my notes</a>');
+    expect(html).toContain('href="Plan.md#Steps"');
+    // A document extension already there is kept.
+    expect((await render('[[a.markdown]]')).html).toContain('href="a.markdown"');
+  });
+
+  it('leaves [[it]] alone in code', async () => {
+    const { html } = await render('`[[not a link]]`\n\n```\n[[not a link]]\n```');
+    expect(html).not.toContain('wiki-link');
+  });
+
+  it('is not confused by single brackets or an empty target', async () => {
+    expect((await render('[a](b.md) [[ok]]')).html).toContain('href="ok.md"');
+    expect((await render('[[]] [[|x]]')).html).not.toContain('wiki-link');
+  });
+});
+
 describe('MarkdownRenderer.render (image src rewriting)', () => {
   it('rewrites relative image srcs using the provided toAssetUrl function', async () => {
     const md = '![pic](./img/a.png)\n\n![other](../sibling/b.jpg)';
