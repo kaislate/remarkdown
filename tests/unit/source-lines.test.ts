@@ -118,14 +118,21 @@ describe('elementsForLines: fallbacks follow the file, not the page', () => {
     expect(elementsForLines(root, 9, 9).map((e) => e.textContent)).toEqual(['Para A']);
   });
 
-  it('a huge range on a long page comes back quickly', async () => {
-    const root = await article(Array.from({ length: 6000 }, (_, i) => `Para ${i}`).join('\n\n'));
-    const t = performance.now();
-    const els = elementsForLines(root, 1, 9_999_999);
-    expect(els).toHaveLength(6000);
+  it('a huge range on a long page stays linear', async () => {
     // A guard against a pathological (quadratic) walk, not a benchmark:
-    // this file runs beside 222 others on the same CPU, so the bar is wide
-    // on purpose. A real regression here takes far longer than this.
-    expect(performance.now() - t).toBeLessThan(5000);
+    // this file runs beside 222 others on the same CPU, so an absolute time
+    // says more about the machine than the code. Four times the blocks
+    // should cost about four times as much; quadratic would cost sixteen.
+    const time = async (blocks: number): Promise<number> => {
+      const root = await article(Array.from({ length: blocks }, (_, i) => `Para ${i}`).join('\n\n'));
+      const t = performance.now();
+      expect(elementsForLines(root, 1, 9_999_999)).toHaveLength(blocks);
+      return performance.now() - t;
+    };
+    await time(500); // warm-up (first layout, caches)
+    const small = await time(1500);
+    const big = await time(6000);
+    expect(big).toBeLessThan(15_000); // a ceiling for a very loaded machine
+    expect(big / Math.max(small, 1)).toBeLessThan(8);
   });
 });
