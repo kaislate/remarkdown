@@ -169,6 +169,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::open_file_dialog,
             commands::open_image_dialog,
+            commands::open_folder_dialog,
+            commands::list_markdown_files,
+            commands::search_vault,
+            commands::vault_tags,
             commands::save_pasted_image,
             commands::read_document,
             commands::write_sidecar,

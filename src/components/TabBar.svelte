@@ -383,9 +383,6 @@
       const shown = get(shownTab);
       if (sessionPath(shown) === null) return;
       void closeSession(shown.id);
-    } else if (key === 'o' && !e.shiftKey) {
-      e.preventDefault();
-      void openViaDialog();
     }
   }
 

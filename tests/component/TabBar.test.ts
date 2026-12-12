@@ -123,7 +123,7 @@ describe('TabBar', () => {
     expect(screen.getByRole('tablist')).toBeInTheDocument();
   });
 
-  it('keyboard: Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+W closes, Ctrl+O opens', async () => {
+  it('keyboard: Ctrl+Tab / Ctrl+Shift+Tab cycle, Ctrl+W closes (Ctrl+O is the switcher\'s)', async () => {
     const { a } = twoTabs();
     render(TabBar);
     await fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true });
@@ -132,8 +132,10 @@ describe('TabBar', () => {
     expect(cycleSession).toHaveBeenLastCalledWith(-1);
     await fireEvent.keyDown(window, { key: 'w', ctrlKey: true });
     expect(closeSession).toHaveBeenCalledWith(a.id);
+    // Ctrl+O belongs to QuickSwitcher now: the tab bar must not also open
+    // the file dialog.
     await fireEvent.keyDown(window, { key: 'o', ctrlKey: true });
-    expect(openViaDialog).toHaveBeenCalled();
+    expect(openViaDialog).not.toHaveBeenCalled();
   });
 
   it('keyboard shortcuts are ignored while typing in a text field', async () => {

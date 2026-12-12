@@ -8,8 +8,8 @@
   import { currentViewerRoot } from '../stores/annots';
   import { currentEditorRoot } from '../stores/viewport';
   import { findRanges } from '../lib/find-in-page';
+  import { findOpen } from '../stores/find';
 
-  let open = $state(false);
   let query = $state('');
   let matches = $state<Range[]>([]);
   let current = $state(0);
@@ -57,7 +57,7 @@
   }
 
   function close(): void {
-    open = false;
+    findOpen.set(false);
     query = '';
     matches = [];
     current = 0;
@@ -70,14 +70,14 @@
   function onKeydown(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
-      open = true;
+      findOpen.set(true);
       void Promise.resolve().then(() => {
         input?.focus();
         input?.select();
       });
       return;
     }
-    if (!open) return;
+    if (!$findOpen) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
@@ -96,7 +96,7 @@
       const path = d?.path ?? '';
       if (path === lastPath) return;
       lastPath = path;
-      if (open) close();
+      if (get(findOpen)) close();
     });
     return unsub;
   });
@@ -104,7 +104,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if open}
+{#if $findOpen}
   <div class="findbar glass" role="dialog" aria-label="Find in document">
     <input
       bind:this={input}

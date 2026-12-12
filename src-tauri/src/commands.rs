@@ -1,11 +1,9 @@
 use serde::Serialize;
 use std::fs;
+use std::path::{Path, PathBuf};
 use tauri_plugin_dialog::DialogExt;
 #[cfg(test)]
 use sha2::{Digest, Sha256};
-// Only the Windows-only test block uses it.
-#[cfg(all(test, windows))]
-use std::path::Path;
 
 use remarkdown::doc_paths::{check_readable, document_path, is_document_path};
 // The document core (reading, writing, the path and size checks) lives in the
@@ -34,6 +32,199 @@ async fn on_blocking_thread<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| CommandError::Io(e.to_string()))
+}
+
+// ── Vault: a folder of Markdown ──────────────────────────────────────────
+// The folder the user picked, read for the quick switcher, search, tags and
+// backlinks. Only Markdown files are ever returned, links are not followed,
+// and the root (chosen in a folder dialog) must be a local folder: listing a
+// network one reaches that machine.
+const VAULT_FILE_LIMIT: usize = 20_000;
+// Only this much of each file is read for a search or a tag count.
+const VAULT_READ_LIMIT: u64 = 2 * 1024 * 1024;
+const SEARCH_RESULT_LIMIT: usize = 200;
+const TAG_LIMIT: usize = 200;
+
+#[derive(Serialize)]
+pub struct VaultFile {
+    pub path: String,
+    /// From the vault root, with forward slashes.
+    pub rel: String,
+    pub name: String,
+}
+
+#[tauri::command]
+pub async fn open_folder_dialog(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = tx.send(path.map(|p| p.to_string()));
+    });
+    match rx.await {
+        Ok(path) => Ok(path),
+        Err(_) => Err(CommandError::Io("dialog closed unexpectedly".into())),
+    }
+}
+
+fn check_vault_root(root: &str) -> Result<PathBuf, CommandError> {
+    let p = PathBuf::from(root);
+    if !p.is_absolute() || !p.is_dir() {
+        return Err(CommandError::Io("not a folder".into()));
+    }
+    if remarkdown::path_safety::is_network_or_device_path(root)
+        || remarkdown::path_safety::is_automount_path(root)
+    {
+        return Err(CommandError::Io("a folder on another machine is not scanned".into()));
+    }
+    Ok(p)
+}
+
+// Every Markdown document under `root`, in path order. Symlinked folders are
+// not followed (a link can lead anywhere), hidden folders and node_modules
+// are skipped, and there is a cap: a vault is a folder of notes, not a disk.
+fn vault_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if found.len() >= VAULT_FILE_LIMIT {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if kind.is_dir() {
+                if name.starts_with('.') || name == "node_modules" {
+                    continue;
+                }
+                stack.push(path);
+            } else if kind.is_file() && remarkdown::doc_paths::is_document_path(&path) {
+                found.push(path);
+                if found.len() >= VAULT_FILE_LIMIT {
+                    break;
+                }
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn rel_to(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+#[tauri::command]
+pub async fn list_markdown_files(root: String) -> Result<Vec<VaultFile>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<VaultFile>, CommandError> {
+        let root = check_vault_root(&root)?;
+        Ok(vault_files(&root)?
+            .into_iter()
+            .map(|path| VaultFile {
+                rel: rel_to(&root, &path),
+                name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                path: path.to_string_lossy().into_owned(),
+            })
+            .collect())
+    })
+    .await?
+}
+
+#[derive(Serialize)]
+pub struct VaultMatch {
+    pub path: String,
+    pub rel: String,
+    /// 1-based, as the app's source lines are.
+    pub line: u32,
+    pub text: String,
+}
+
+#[tauri::command]
+pub async fn search_vault(root: String, query: String) -> Result<Vec<VaultMatch>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<VaultMatch>, CommandError> {
+        let root = check_vault_root(&root)?;
+        Ok(search_vault_blocking(&root, &query)?)
+    })
+    .await?
+}
+
+fn search_vault_blocking(root: &Path, query: &str) -> std::io::Result<Vec<VaultMatch>> {
+    let needle = query.trim().to_lowercase();
+    let mut out = Vec::new();
+    if needle.is_empty() {
+        return Ok(out);
+    }
+    for path in vault_files(root)? {
+        let Ok(bytes) = read_capped(&path, VAULT_READ_LIMIT) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let rel = rel_to(root, &path);
+        for (i, line) in text.lines().enumerate() {
+            if !line.to_lowercase().contains(&needle) {
+                continue;
+            }
+            out.push(VaultMatch {
+                path: path.to_string_lossy().into_owned(),
+                rel: rel.clone(),
+                line: (i + 1) as u32,
+                text: line.trim().chars().take(240).collect(),
+            });
+            if out.len() >= SEARCH_RESULT_LIMIT {
+                return Ok(out);
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct VaultTag {
+    pub tag: String,
+    pub count: u32,
+}
+
+#[tauri::command]
+pub async fn vault_tags(root: String) -> Result<Vec<VaultTag>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<VaultTag>, CommandError> {
+        let root = check_vault_root(&root)?;
+        Ok(vault_tags_blocking(&root)?)
+    })
+    .await?
+}
+
+fn vault_tags_blocking(root: &Path) -> std::io::Result<Vec<VaultTag>> {
+    let mut counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    for path in vault_files(root)? {
+        let Ok(bytes) = read_capped(&path, VAULT_READ_LIMIT) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let chars: Vec<char> = text.chars().collect();
+        for i in 0..chars.len() {
+            if chars[i] != '#' {
+                continue;
+            }
+            // At a word start (not a#b, nor ##).
+            if i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '#') {
+                continue;
+            }
+            let mut tag = String::new();
+            for c in &chars[i + 1..] {
+                if c.is_alphanumeric() || matches!(c, '-' | '_' | '/') {
+                    tag.push(*c);
+                } else {
+                    break;
+                }
+            }
+            // Empty is a heading marker (`# Title`); digits alone are a
+            // colour or an issue number, not a tag.
+            if tag.is_empty() || tag.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            *counts.entry(tag.to_lowercase()).or_default() += 1;
+        }
+    }
+    let mut tags: Vec<VaultTag> = counts.into_iter().map(|(tag, count)| VaultTag { tag, count }).collect();
+    tags.sort_by(|a, b| b.count.cmp(&a.count).then(a.tag.cmp(&b.tag)));
+    tags.truncate(TAG_LIMIT);
+    Ok(tags)
 }
 
 // A pasted picture is written beside the document, like one picked with the
@@ -722,6 +913,51 @@ mod tests {
 
         let result = backup_corrupt_sidecar_blocking(md.to_string_lossy().into_owned()).unwrap();
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn a_vault_lists_only_markdown_below_it() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("sub/deep")).unwrap();
+        fs::write(dir.path().join("a.md"), b"# a\n").unwrap();
+        fs::write(dir.path().join("sub/b.markdown"), b"# b\n").unwrap();
+        fs::write(dir.path().join("sub/deep/c.md"), b"# c\n").unwrap();
+        fs::write(dir.path().join("sub/notes.txt"), b"x").unwrap();
+        fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+        fs::write(dir.path().join(".hidden/d.md"), b"# d\n").unwrap();
+        let files: Vec<String> = vault_files(dir.path())
+            .unwrap()
+            .iter()
+            .map(|p| rel_to(dir.path(), p))
+            .collect();
+        assert_eq!(files, ["a.md", "sub/b.markdown", "sub/deep/c.md"]);
+    }
+
+    #[test]
+    fn a_vault_search_is_case_insensitive_and_names_the_line() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("a.md"), b"# Title\n\nSomething HERE and there\n").unwrap();
+        fs::write(dir.path().join("sub/b.md"), b"nothing here\n").unwrap();
+        let hits = search_vault_blocking(dir.path(), "here").unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!((hits[0].rel.as_str(), hits[0].line), ("a.md", 3));
+        assert_eq!(hits[0].text, "Something HERE and there");
+        assert_eq!((hits[1].rel.as_str(), hits[1].line), ("sub/b.md", 1));
+        // An empty query finds nothing (it would find all of it).
+        assert!(search_vault_blocking(dir.path(), "  ").unwrap().is_empty());
+    }
+
+    #[test]
+    fn tags_are_counted_in_lower_case_without_headings_or_numbers() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("a.md"), b"# Title\n\n#idea and #Todo, #idea again\n").unwrap();
+        fs::write(dir.path().join("b.md"), b"#TODO\n\nsee #123 and a#b\n").unwrap();
+        let tags = vault_tags_blocking(dir.path()).unwrap();
+        assert_eq!(tags[0], VaultTag { tag: "idea".into(), count: 2 });
+        assert_eq!(tags[1], VaultTag { tag: "todo".into(), count: 2 });
+        // `# Title` is a heading, #123 a number, a#b not at a word start.
+        assert_eq!(tags.len(), 2);
     }
 
     #[test]
