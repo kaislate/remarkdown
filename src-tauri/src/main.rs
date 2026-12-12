@@ -174,6 +174,7 @@ fn main() {
             commands::search_vault,
             commands::search_annotations,
             commands::vault_tags,
+            commands::vault_links,
             commands::load_css_snippets,
             commands::css_snippets_dir,
             commands::save_pasted_image,

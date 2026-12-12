@@ -50,6 +50,7 @@
   import QuickSwitcher from './components/QuickSwitcher.svelte';
   import VaultSearch from './components/VaultSearch.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import GraphView from './components/GraphView.svelte';
   import './styles/palette.css';
   import { refreshVault } from './stores/vault';
   import { loadSnippets } from './stores/snippets';
@@ -565,6 +566,7 @@
 <QuickSwitcher />
 <VaultSearch />
 <CommandPalette />
+<GraphView />
 <InkLayer />
 <AppContextMenu />
 <NotesPanel />

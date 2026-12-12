@@ -31,6 +31,7 @@ export const vaultTagList = writable<VaultTag[]>([]);
 // The overlays, so the command palette can open them.
 export const switcherOpen = writable(false);
 export const vaultSearchOpen = writable(false);
+export const graphOpen = writable(false);
 
 // A refresh asked twice (the button and the palette) must not let the older
 // answer land last.
