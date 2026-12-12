@@ -55,6 +55,9 @@ export function findFragment(root: Element, text: string): HTMLElement[] {
   if (want) {
     const seen = new Map<string, number>();
     for (const h of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+      // An embedded note's headings are not this document's (and would
+      // throw off the duplicate numbering).
+      if (h.closest('[data-embed-root]')) continue;
       const base = headingSlug(h.textContent ?? '');
       const n = seen.get(base) ?? 0;
       seen.set(base, n + 1);
@@ -72,6 +75,7 @@ export function matchingHeadings(root: Element, text: string, limit = 6): HTMLEl
   if (!want) return [];
   const out: HTMLElement[] = [];
   for (const h of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+    if (h.closest('[data-embed-root]')) continue;
     if ((h.textContent ?? '').toLowerCase().includes(want)) out.push(h);
     if (out.length >= limit) break;
   }
