@@ -14,17 +14,23 @@
 
 use serde::Serialize;
 
+// The registry half below is Windows-only, so on other platforms these are
+// only read by their tests (clippy counts that as dead code without this).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const PROG_ID: &str = "remarkdown.Markdown";
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const APP_NAME: &str = "remarkdown";
 /// The file types we register for, which are also the only files the Open
 /// dialog offers. The file commands accept these and a few more aliases
 /// (DOCUMENT_EXTS in doc_paths.rs). Defined in the shared core, where the
 /// document checks read them too.
 pub use remarkdown::doc_paths::EXTS;
+#[cfg_attr(not(windows), allow(dead_code))]
 const CAPABILITIES_KEY: &str = r"Software\remarkdown\Capabilities";
 
 /// Every (key under HKCU, value name, string value) we write. Value name ""
 /// is the key's default value. Pure so it can be tested on any platform.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn registry_plan(exe: &str) -> Vec<(String, String, String)> {
     let mut plan = vec![
         (format!(r"Software\Classes\{PROG_ID}"), String::new(), "Markdown document".to_string()),
@@ -48,12 +54,14 @@ pub fn registry_plan(exe: &str) -> Vec<(String, String, String)> {
 /// ProgIDs that mean "remarkdown is the default": ours, the MSI installer's
 /// (`<product>.<ext>`), and the one Windows uses when the user picked our
 /// exe through "Choose another app → browse".
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_our_prog_id(id: &str) -> bool {
     matches!(id, "remarkdown.Markdown" | "remarkdown.md" | "remarkdown.markdown")
         || id.eq_ignore_ascii_case(r"Applications\remarkdown.exe")
 }
 
 /// Windows 11 reports itself as NT 10.0 with build >= 22000.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_win11(build: u32) -> bool {
     build >= 22000
 }

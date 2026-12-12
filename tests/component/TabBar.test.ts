@@ -466,6 +466,27 @@ describe('TabBar — right-click menu', () => {
     ]);
   });
 
+  it('dragging a tab over another reorders them', async () => {
+    const { a, b } = twoTabs();
+    render(TabBar);
+    const tabs = screen.getAllByRole('tab');
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn() };
+    const fire = (el: Element, type: string, extra: Record<string, unknown> = {}) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'dataTransfer', { value: dataTransfer });
+      for (const [k, v] of Object.entries(extra)) Object.defineProperty(e, k, { value: v });
+      el.dispatchEvent(e);
+    };
+    Object.defineProperty(tabs[1], 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20 }),
+    });
+    fire(tabs[0], 'dragstart');
+    // Past the middle of the second tab: after it.
+    fire(tabs[1], 'dragover', { clientX: 90 });
+    fire(tabs[1], 'drop');
+    expect(get(sessions).map((s) => s.id)).toEqual([b.id, a.id]);
+  });
+
   it('says "Close tabs below" with tabs on the left', async () => {
     updateSettings({ tabPosition: 'left' });
     threeTabs();

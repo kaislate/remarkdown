@@ -122,3 +122,25 @@ export function resetSettings(): void {
 export function getSettings(): Settings {
   return get(settings);
 }
+
+// The OS theme, while "Follow the system theme" is on: it is written into
+// `theme` (so every reader, diagrams included, just reads that) and kept in
+// step as the system changes. Returns a disposer.
+export function installSystemTheme(): () => void {
+  const media =
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: light)')
+      : null;
+  const apply = (): void => {
+    if (!media || !get(settings).followSystemTheme) return;
+    const theme = media.matches ? 'light' : 'dark';
+    if (get(settings).theme !== theme) updateSettings({ theme });
+  };
+  apply();
+  media?.addEventListener?.('change', apply);
+  const unsub = settings.subscribe(() => apply());
+  return () => {
+    media?.removeEventListener?.('change', apply);
+    unsub();
+  };
+}

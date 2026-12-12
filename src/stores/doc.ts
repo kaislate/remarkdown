@@ -121,6 +121,8 @@ export async function loadIntoSession(
   const { html, blocks } = await startupTimed('render', () => render(r.markdown, {
     baseDir: r.dir,
     toAssetUrl,
+    // The page can show them per document; this is the user's global answer.
+    blockRemoteImages: !get(settings).loadRemoteImages,
   }));
   if (launched) startupMark('launched-doc-rendered');
   // "Open documents ready to edit": the editor's code is fetched on its own

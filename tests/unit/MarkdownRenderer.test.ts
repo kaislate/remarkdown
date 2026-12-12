@@ -123,6 +123,25 @@ describe('MarkdownRenderer.render (image src rewriting)', () => {
     expect(html).toContain('src="./p.png"');
   });
 
+  it('holds pictures from the web back when asked, keeping their url', async () => {
+    const md = '![a](https://example.com/x.png)\n\n![b](./local.png)';
+    const { html } = await render(md, {
+      baseDir: '/tmp/doc',
+      toAssetUrl: (abs) => `asset://localhost/${abs.replace(/^\//, '')}`,
+      blockRemoteImages: true,
+    });
+    expect(html).toContain('data-remote-src="https://example.com/x.png"');
+    // The data-remote-src attribute is not a src.
+    expect(html).not.toMatch(/(?<![\w-])src="https:\/\/example\.com\/x\.png"/);
+    // A local picture is not held back.
+    expect(html).toContain('asset://localhost/tmp/doc/local.png');
+  });
+
+  it('loads web pictures as before when not asked to hold them', async () => {
+    const { html } = await render('![a](https://example.com/x.png)', { blockRemoteImages: false });
+    expect(html).toContain('src="https://example.com/x.png"');
+  });
+
   it('asks the webview to load pictures lazily, off the first paint', async () => {
     const { html } = await render('![x](./p.png)', {
       baseDir: '/tmp/doc',

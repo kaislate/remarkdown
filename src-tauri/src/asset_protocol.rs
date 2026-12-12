@@ -38,7 +38,9 @@ use remarkdown::path_safety::{
     is_automount_path, is_network_or_device_path, links_to_network, on_disk,
 };
 #[cfg(test)]
-use remarkdown::path_safety::{is_link_off_this_machine, is_local_disk, Entry};
+use remarkdown::path_safety::{is_link_off_this_machine, Entry};
+#[cfg(all(test, windows))]
+use remarkdown::path_safety::is_local_disk;
 use tauri::path::SafePathBuf;
 use tauri::plugin::TauriPlugin;
 use tauri::utils::mime_type::MimeType;

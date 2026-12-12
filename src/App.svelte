@@ -46,6 +46,7 @@
   import { doc } from './stores/doc';
   import TocButton from './components/TocButton.svelte';
   import GoToBox from './components/GoToBox.svelte';
+  import FindBar from './components/FindBar.svelte';
   import { goToOpen } from './stores/go-to';
   import NotesPanel from './components/NotesPanel.svelte';
   import WelcomeDismiss from './components/WelcomeDismiss.svelte';
@@ -73,7 +74,7 @@
   import { unresolvedSidecarConflict, askAboutSidecarConflict } from './lib/sidecar-conflict';
   import { settlePendingSaves, installMacBlurFlush, bringForwardOnMac } from './lib/leave-flush';
   import { activeSession } from './stores/sessions';
-  import { settings, installSettingsAutosave } from './stores/settings';
+  import { settings, installSettingsAutosave, installSystemTheme } from './stores/settings';
   import { startStartupReads } from './lib/startup-reads';
   import { installSaveWatcher, savedPulse } from './lib/save';
   import { installFileDropHandler } from './lib/file-drop';
@@ -95,6 +96,7 @@
   let disposeSave: (() => void) | null = null;
   let disposeDrop: (() => void) | null = null;
   let disposeSettings: (() => void) | null = null;
+  let disposeSystemTheme: (() => void) | null = null;
   let disposeArticleWidth: (() => void) | null = null;
   let disposeOpenRequested: (() => void) | null = null;
   let disposeCloseRequested: (() => void) | null = null;
@@ -361,6 +363,7 @@
     await reads.settings;
     startupMark('settings-loaded');
     disposeSettings = installSettingsAutosave();
+    disposeSystemTheme = installSystemTheme();
 
     // Apply settings that take effect once at startup. Article width is set
     // as a CSS variable so .text-frame's max-width follows it; default zoom
@@ -500,6 +503,7 @@
     disposeSave?.();
     disposeDrop?.();
     disposeSettings?.();
+    disposeSystemTheme?.();
     disposeArticleWidth?.();
     disposeOpenRequested?.();
     disposeCloseRequested?.();
@@ -547,6 +551,7 @@
 <EditModeToggle />
 <TocButton />
 <GoToBox />
+<FindBar />
 <InkLayer />
 <AppContextMenu />
 <NotesPanel />

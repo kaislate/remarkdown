@@ -59,6 +59,12 @@ export const OPTIONS: OptionDef[] = [
     keywords: 'colour color dark light mode',
   },
   {
+    id: 'setting-system-theme', section: 'appearance', title: 'Follow the system theme', depiction: 'theme',
+    description: 'Dark or light as your computer is set, and it changes when the system does.',
+    control: { type: 'switch', key: 'followSystemTheme' },
+    keywords: 'system os auto dark light appearance',
+  },
+  {
     id: 'setting-splash', section: 'appearance', title: 'Splash screen', depiction: 'splash',
     description: 'Show the animated logo for a moment when remarkdown starts.',
     control: { type: 'switch', key: 'splashEnabled' },
@@ -78,6 +84,12 @@ export const OPTIONS: OptionDef[] = [
   },
 
   // Reading
+  {
+    id: 'setting-remote-images', section: 'reading', title: 'Load pictures from the web', depiction: 'welcome',
+    description: 'Documents can link pictures from websites. Loading one tells that site you opened the document; off, the page offers to show them.',
+    control: { type: 'switch', key: 'loadRemoteImages' },
+    keywords: 'remote image picture privacy network http',
+  },
   {
     id: 'setting-zoom', section: 'reading', title: 'Text size', depiction: 'zoom',
     get description() { return `How large documents open. ${isMac() ? '⌘+ and ⌘−' : 'Ctrl + and Ctrl −'} change it while reading.`; },

@@ -3,7 +3,8 @@ use std::fs;
 use tauri_plugin_dialog::DialogExt;
 #[cfg(test)]
 use sha2::{Digest, Sha256};
-#[cfg(test)]
+// Only the Windows-only test block uses it.
+#[cfg(all(test, windows))]
 use std::path::Path;
 
 use remarkdown::doc_paths::{check_readable, document_path, is_document_path};
@@ -367,7 +368,7 @@ mod tests {
     fn read_document_rejects_non_utf8() {
         let dir = tempdir().unwrap();
         let md = dir.path().join("a.md");
-        fs::write(&md, &[0xff, 0xfe, 0xfd]).unwrap();
+        fs::write(&md, [0xff, 0xfe, 0xfd]).unwrap();
 
         let result = read_document_blocking(md.to_string_lossy().into_owned());
         assert!(matches!(result, Err(CommandError::NotUtf8)));
@@ -619,7 +620,7 @@ mod tests {
         fs::write(&ok, b"# fine
 ").unwrap();
         let latin1 = dir.path().join("latin1.md");
-        fs::write(&latin1, &[b'c', b'a', b'f', 0xe9]).unwrap();
+        fs::write(&latin1, [b'c', b'a', b'f', 0xe9]).unwrap();
         let huge = dir.path().join("huge.md");
         fs::File::create(&huge).unwrap().set_len(DOCUMENT_LIMIT + 1).unwrap();
         let gone = dir.path().join("gone.md");
