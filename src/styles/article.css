@@ -60,6 +60,17 @@
   border-radius: 6px;
 }
 
+/* An embedded note (![[…]]): its content, marked as coming from elsewhere. */
+.md-rendered .note-embed {
+  display: block;
+  margin: 1em 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--glass-border);
+  color: var(--fg-1);
+}
+.md-rendered .note-embed > :first-child { margin-top: 0; }
+.md-rendered .note-embed > :last-child { margin-bottom: 0; }
+
 .md-rendered table {
   border-collapse: collapse;
   margin: 1em 0;
