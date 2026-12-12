@@ -17,11 +17,18 @@ export const SettingsSchema = z.object({
 
   // Appearance
   theme: z.enum(['dark', 'light']),
+  // Take the theme from the OS instead, and follow it as it changes (the
+  // resolved one is written into `theme`, so everything else just reads it).
+  followSystemTheme: z.boolean(),
   splashEnabled: z.boolean(),
   watermarkEnabled: z.boolean(),
   watermarkOpacity: z.number().min(0).max(0.5),
 
   // Reading
+  // Load pictures a document links from the web. Off, they wait for the
+  // page's "Show" (or this setting): loading one tells that server you
+  // opened the document.
+  loadRemoteImages: z.boolean(),
   defaultZoom: z
     .number()
     .refine((v) => (ZOOM_LEVELS as readonly number[]).includes(v), {
@@ -130,9 +137,11 @@ export type TabPosition = Settings['tabPosition'];
 export const DEFAULT_SETTINGS: Settings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   theme: 'dark',
+  followSystemTheme: false,
   splashEnabled: true,
   watermarkEnabled: true,
   watermarkOpacity: 0.08,
+  loadRemoteImages: false,
   defaultZoom: 1.0,
   articleWidth: 720,
   maxRecent: 10,

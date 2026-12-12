@@ -54,6 +54,40 @@ fn tools() -> Value {
                 },
                 "required": ["path", "id", "status"]
             }
+        },
+        {
+            "name": "read_lines",
+            "description": "Read part of a Markdown document by line (up to 400 at a time), numbered as the annotations' lines are.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "start": { "type": "number", "description": "First line (1-based, default 1)" },
+                    "end": { "type": "number", "description": "Last line (default start+199)" }
+                },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "export_review",
+            "description": "Every annotation on a document as a readable Markdown review with a JSON block at the end (for a person, or to import back).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string" } },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "import_review",
+            "description": "Merge a review (as export_review writes it) back into a document's annotations: notes' words and status updated by id, new ones added.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "markdown": { "type": "string", "description": "The review file's text" }
+                },
+                "required": ["path", "markdown"]
+            }
         }
     ])
 }
@@ -109,7 +143,10 @@ pub fn handle(msg: &Value) -> Option<Value> {
 
 fn call(name: &str, args: &Value) -> Result<String, String> {
     // The tool first: a name we don't know is not a missing path.
-    if !matches!(name, "read_annotations" | "add_note" | "set_note_status") {
+    if !matches!(
+        name,
+        "read_annotations" | "add_note" | "set_note_status" | "read_lines" | "export_review" | "import_review"
+    ) {
         return Err(format!("unknown tool: {name}"));
     }
     let path = args.get("path").and_then(Value::as_str).ok_or("path is needed")?;
@@ -160,8 +197,155 @@ fn call(name: &str, args: &Value) -> Result<String, String> {
             })?;
             Ok(format!("{id} is {status}."))
         }
+        "read_lines" => {
+            let start = args.get("start").and_then(Value::as_u64).unwrap_or(1).max(1);
+            let end = args.get("end").and_then(Value::as_u64).unwrap_or(start + 199);
+            read_lines(path, start, end)
+        }
+        "export_review" => export_review(path),
+        "import_review" => {
+            let markdown = args.get("markdown").and_then(Value::as_str).ok_or("markdown is needed")?;
+            import_review(path, markdown)
+        }
         other => Err(format!("unknown tool: {other}")),
     }
+}
+
+// At most this many lines per read_lines call: an assistant asks for what it
+// needs, and one answer stays small.
+const MAX_LINES: u64 = 400;
+
+fn read_lines(path: &str, start: u64, end: u64) -> Result<String, String> {
+    let path = crate::cli::resolve_document(path)?;
+    let read = crate::document::read_document_blocking(path).map_err(io_message)?;
+    let lines: Vec<&str> = read.markdown.lines().collect();
+    if start as usize > lines.len() {
+        return Err(format!("the document has {} lines", lines.len()));
+    }
+    let end = end.min(lines.len() as u64).max(start);
+    let shown = (end - start + 1).min(MAX_LINES);
+    let mut out: Vec<String> = (start..start + shown)
+        .map(|n| format!("{n:>5}  {}", lines[(n - 1) as usize]))
+        .collect();
+    if end > start + shown - 1 {
+        out.push(format!("… (more: ask again from line {})", start + shown));
+    }
+    Ok(out.join("\n"))
+}
+
+// The annotations whole (not the summary), with the same checks as a read.
+fn read_sidecar(path: &str) -> Result<(String, Vec<Value>), String> {
+    let path = crate::cli::resolve_document(path)?;
+    let read = crate::document::read_document_blocking(path).map_err(io_message)?;
+    if read.sidecar_unreadable {
+        return Err("the annotations file can't be read (not text, too large, or not an ordinary file)".into());
+    }
+    let parsed: Value = match &read.sidecar_raw {
+        Some(raw) => serde_json::from_str(raw).map_err(|e| format!("the annotations file is not JSON: {e}"))?,
+        None => json!({ "annotations": [] }),
+    };
+    let list = parsed
+        .get("annotations")
+        .and_then(Value::as_array)
+        .cloned()
+        .ok_or("the annotations file has no annotations list")?;
+    Ok((read.path, list))
+}
+
+const REVIEW_SCHEMA: &str = "remarkdown/review/v1";
+
+// The same layout as the app's export (src/lib/review-export.ts): readable
+// prose, then one JSON block that is what import reads.
+fn export_review(path: &str) -> Result<String, String> {
+    let (path, annotations) = read_sidecar(path)?;
+    let name = path.split(['\\', '/']).next_back().unwrap_or(&path).to_string();
+    let mut out = format!(
+        "# Review: {name}\n\nExported from remarkdown. Edit anything above the JSON block if you like;\nwhat Import reads is the JSON block at the end, so leave it in place.\n\n"
+    );
+    for (i, a) in annotations.iter().enumerate() {
+        let kind = a.get("type").and_then(Value::as_str).unwrap_or("annotation");
+        let at = a.get("lines").and_then(Value::as_array).and_then(|l| Some((l.first()?.as_u64()?, l.get(1)?.as_u64()?)));
+        let at = match at {
+            Some((a, b)) if a == b => format!(" · line {a}"),
+            Some((a, b)) => format!(" · lines {a}-{b}"),
+            None => String::new(),
+        };
+        let status = a.get("status").and_then(Value::as_str).map(|s| format!(" · {s}")).unwrap_or_default();
+        out.push_str(&format!("## {}. {kind}{at}{status}\n\n", i + 1));
+        let text = a
+            .pointer("/anchor/text")
+            .or_else(|| a.pointer("/shape/anchor/text"))
+            .and_then(Value::as_str)
+            .unwrap_or("(no text)");
+        for line in text.split('\n') {
+            out.push_str(&format!("> {line}\n"));
+        }
+        out.push('\n');
+        if kind == "note" {
+            out.push_str(a.get("body").and_then(Value::as_str).filter(|b| !b.is_empty()).unwrap_or("_(empty re.mark)_"));
+            out.push_str("\n\n");
+        }
+    }
+    let document = json!({ "$schema": REVIEW_SCHEMA, "document": name, "annotations": annotations });
+    out.push_str(&format!(
+        "```json\n{}\n```\n",
+        serde_json::to_string_pretty(&document).map_err(|e| e.to_string())?
+    ));
+    Ok(out)
+}
+
+fn parse_review(markdown: &str) -> Result<Vec<Value>, String> {
+    let text = markdown.trim_end();
+    let nl = text.rfind("\n```json");
+    let start = match nl {
+        Some(i) => i + 1,
+        None if text.starts_with("```json") => 0,
+        None => return Err("no JSON block at the end (was this made by Export review?)".into()),
+    };
+    let block = text[start..]
+        .strip_prefix("```json")
+        .and_then(|b| b.trim_start().strip_suffix("```"))
+        .ok_or("the JSON block is not the last thing in the file")?;
+    let value: Value = serde_json::from_str(block.trim()).map_err(|e| format!("the JSON block is not valid JSON: {e}"))?;
+    value
+        .get("annotations")
+        .and_then(Value::as_array)
+        .cloned()
+        .ok_or_else(|| "the JSON block is not a review export".to_string())
+}
+
+// What import changes, as the app does it (src/lib/review-export.ts): an
+// annotation we have keeps its anchor and takes the review's words and
+// status; one we don't have is added whole.
+fn merge_review(current: &[Value], incoming: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = current.to_vec();
+    for inc in incoming {
+        let id = inc.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        match out.iter_mut().find(|a| a.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+            Some(cur) => {
+                if let (Some(cur), Some(inc)) = (cur.as_object_mut(), inc.as_object()) {
+                    for key in ["body", "status", "tags", "author", "replyTo", "lines"] {
+                        if let Some(v) = inc.get(key) {
+                            cur.insert(key.to_string(), v.clone());
+                        }
+                    }
+                    cur.insert("updatedAt".into(), json!(now_iso()));
+                }
+            }
+            None => out.push(inc),
+        }
+    }
+    out
+}
+
+fn import_review(path: &str, markdown: &str) -> Result<String, String> {
+    let incoming = parse_review(markdown)?;
+    let count = incoming.len();
+    change(path, |list| {
+        *list = merge_review(list, incoming);
+        Ok(())
+    })?;
+    Ok(format!("Merged {count} annotations from the review."))
 }
 
 fn io_message(e: crate::error::CommandError) -> String {
@@ -186,7 +370,7 @@ fn change(path: &str, f: impl FnOnce(&mut Vec<Value>) -> Result<(), String>) -> 
         Some(sha) => crate::document::SidecarExpect::Sha(sha.clone()),
         None => crate::document::SidecarExpect::Absent,
     };
-    let name = read.path.split(|c| c == '\\' || c == '/').last().unwrap_or(&read.path).to_string();
+    let name = read.path.split(['\\', '/']).next_back().unwrap_or(&read.path).to_string();
     let mut sidecar: Value = match &read.sidecar_raw {
         Some(raw) => serde_json::from_str(raw).map_err(|e| format!("the annotations file is not JSON: {e}"))?,
         None => json!({
@@ -370,7 +554,10 @@ mod tests {
     fn tools_are_listed() {
         let r = request(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["read_annotations", "add_note", "set_note_status"]);
+        assert_eq!(
+            names,
+            ["read_annotations", "add_note", "set_note_status", "read_lines", "export_review", "import_review"]
+        );
         for t in r["result"]["tools"].as_array().unwrap() {
             assert!(t["inputSchema"]["required"].as_array().unwrap().contains(&json!("path")));
         }
@@ -463,6 +650,46 @@ mod tests {
         let mut input = std::io::Cursor::new(b"one\ntwo".to_vec());
         assert_eq!(read_line_capped(&mut input, 100).unwrap().unwrap(), (b"one\n".to_vec(), false));
         assert_eq!(read_line_capped(&mut input, 100).unwrap().unwrap(), (b"two".to_vec(), false));
+    }
+
+    #[test]
+    fn lines_are_read_by_range_and_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("long.md");
+        let body: String = (1..=1000).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(&md, body).unwrap();
+        let path = md.to_string_lossy().into_owned();
+        let r = call("read_lines", &json!({ "path": path, "start": 3, "end": 5 })).unwrap();
+        assert_eq!(r, "    3  line 3\n    4  line 4\n    5  line 5");
+        // Past the end: what there is.
+        assert!(call("read_lines", &json!({ "path": path, "start": 1001 })).is_err());
+        // A huge range comes back 400 lines at a time.
+        let many = call("read_lines", &json!({ "path": path, "start": 1, "end": 1000 })).unwrap();
+        assert_eq!(many.lines().count(), MAX_LINES as usize + 1);
+        assert!(many.ends_with("… (more: ask again from line 401)"));
+    }
+
+    #[test]
+    fn a_review_round_trips_through_the_server() {
+        let (_dir, path) = doc_with_sidecar();
+        call("add_note", &json!({ "path": path, "text": "The words.", "body": "first" })).unwrap();
+        let review = call("export_review", &json!({ "path": path })).unwrap();
+        assert!(review.starts_with("# Review: a.md"), "{review}");
+        assert!(review.contains("> The words."));
+        assert!(review.contains("first"));
+        // An assistant edits the JSON block's words; importing updates our note.
+        let edited = review.replace("\"body\": \"first\"", "\"body\": \"second\"");
+        assert_ne!(edited, review);
+        call("import_review", &json!({ "path": path, "markdown": edited })).unwrap();
+        let read = crate::cli::summary_of(&path).unwrap();
+        assert_eq!(read["annotations"][0]["body"], "second");
+        assert_eq!(read["annotations"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_review_that_is_not_one_is_refused() {
+        let (_dir, path) = doc_with_sidecar();
+        assert!(call("import_review", &json!({ "path": path, "markdown": "# just words" })).is_err());
     }
 
     #[test]

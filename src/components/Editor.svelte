@@ -14,6 +14,7 @@
   import { addToast } from '../stores/toasts';
   import { editorSchema } from '../lib/editor/schema';
   import EditorToolbar from './EditorToolbar.svelte';
+  import { serializeDocToMarkdown } from '../lib/editor/serializer';
   import EditorBubbleMenu from './EditorBubbleMenu.svelte';
   import TableActionsMenu from './TableActionsMenu.svelte';
   import { tableActionsKey } from '../lib/editor/table-actions-plugin';
@@ -200,7 +201,26 @@
     v.dispatch(tr);
   }
 
+  // The Markdown itself, shown over the page on request (read-only: the
+  // styled editor is where changes are made).
+  let sourceOpen = $state(false);
+  let source = $state('');
+
+  async function copySource() {
+    try {
+      const { writeText } = await import('@tauri-apps/plugin-clipboard-manager');
+      await writeText(source);
+    } catch {
+      await navigator.clipboard?.writeText(source).catch(() => {});
+    }
+  }
+
   function onToolbarInsert(action: string, diagram?: StarterKind) {
+    if (action === 'source') {
+      sourceOpen = !sourceOpen;
+      if (sourceOpen && view) source = serializeDocToMarkdown(view.state.doc);
+      return;
+    }
     const v = view;
     if (!v) return;
     // Focus first so the editor is the active element when the command
@@ -312,6 +332,9 @@
   onMount(() => {
     if (!parentEl) return;
     view = createEditorView(parentEl, initialMarkdown, (read) => {
+      // The source view follows the document while it is open (one
+      // serialization per change, only then).
+      if (sourceOpen) source = read();
       onChange(read);
       updateBubble();
       updateTableMenu();
@@ -356,6 +379,17 @@
 <div class="editor-shell">
   <EditorToolbar onInsert={onToolbarInsert} {blockStyle} {onBlockStyle} />
   <div class="editor-surface" bind:this={parentEl}></div>
+  {#if sourceOpen}
+    <div class="source-panel" role="region" aria-label="Markdown source">
+      <header>
+        <span>Markdown</span>
+        <span class="spacer"></span>
+        <button onclick={copySource}>Copy</button>
+        <button aria-label="Close the Markdown view" onclick={() => (sourceOpen = false)}>&#x00D7;</button>
+      </header>
+      <pre>{source}</pre>
+    </div>
+  {/if}
   <EditorBubbleMenu
     visible={bubble.visible}
     x={bubble.x}
@@ -380,6 +414,56 @@
   .editor-shell {
     width: 100%;
     position: relative;
+  }
+  /* The Markdown itself, over the page: read-only, scrollable, copyable. */
+  .source-panel {
+    position: fixed;
+    top: 96px;
+    right: 24px;
+    bottom: 96px;
+    width: min(560px, 46vw);
+    z-index: 125;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    background: var(--bg-1);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+    overflow: hidden;
+  }
+  .source-panel header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--glass-border);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    color: var(--fg-1);
+  }
+  .source-panel .spacer { flex: 1 1 auto; }
+  .source-panel button {
+    border: 1px solid var(--glass-border);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--fg-1);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+  .source-panel button:hover { background: var(--glass-fill); color: var(--fg-0); }
+  .source-panel pre {
+    flex: 1 1 auto;
+    margin: 0;
+    padding: 12px 14px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--fg-0);
   }
   .editor-surface {
     width: 100%;

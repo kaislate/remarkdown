@@ -188,12 +188,16 @@ function tagTopLevelBlocks(html: string): { html: string; blocks: string[] } {
 export interface RenderOptions {
   baseDir?: string;
   toAssetUrl?: (absolutePath: string) => string;
+  // Leave a picture from the web unloaded (its url kept in data-remote-src
+  // for the page's "Show"): opening a document then tells no server that
+  // it was opened.
+  blockRemoteImages?: boolean;
 }
 
 function rewriteImageSrcs(html: string, opts: RenderOptions): string {
   // Without a folder, files stay as written, but an unsafe src (an asset
   // URL or a network share) is still emptied: every src goes through.
-  const { baseDir, toAssetUrl } = opts;
+  const { baseDir, toAssetUrl, blockRemoteImages } = opts;
   const toAsset = baseDir ? toAssetUrl : undefined;
   // markdown-it encodes a backslash as %5C; resolveImageSrc decodes it.
   // Pictures off screen are not worth decoding before the page shows:
@@ -203,7 +207,14 @@ function rewriteImageSrcs(html: string, opts: RenderOptions): string {
     const extra =
       (attrs.includes('loading=') ? '' : ' loading="lazy"') +
       (attrs.includes('decoding=') ? '' : ' decoding="async"');
-    return `<img${pre}src="${resolveImageSrc(src, baseDir, toAsset)}"${post}${extra}>`;
+    const resolved = resolveImageSrc(src, baseDir, toAsset);
+    if (blockRemoteImages && /^https?:/i.test(resolved)) {
+      // No src at all (an empty one would ask for the page itself): the url
+      // waits in the data attribute for the page's "Show".
+      const kept = resolved.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      return `<img${pre}data-remote-src="${kept}"${post}${extra}>`;
+    }
+    return `<img${pre}src="${resolved}"${post}${extra}>`;
   });
 }
 

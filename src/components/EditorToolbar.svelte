@@ -15,7 +15,7 @@
   import MermaidDiagramThumb from './MermaidDiagramThumb.svelte';
   import type { StarterKind } from '../lib/editor/mermaid-commands';
 
-  type ToolbarAction = 'callout' | 'code' | 'tasks' | 'table' | 'footnote' | 'mermaid' | 'sequence' | 'diagram' | 'image' | 'formula' | 'divider';
+  type ToolbarAction = 'callout' | 'code' | 'tasks' | 'table' | 'footnote' | 'mermaid' | 'sequence' | 'diagram' | 'image' | 'formula' | 'divider' | 'source';
 
   interface Props {
     // 'diagram' comes with the kind of diagram to insert.
@@ -198,6 +198,18 @@
   >
     <MathOperations size={18} weight="regular" />
     <span class="label">Formula</span>
+  </button>
+  <button
+    class="toolbar-btn"
+    type="button"
+    data-action="source"
+    title="Show the Markdown itself"
+    aria-label="Show the Markdown source"
+    onmousedown={(e) => e.preventDefault()}
+    onclick={() => onInsert('source')}
+  >
+    <Code size={18} weight="regular" />
+    <span class="label">Markdown</span>
   </button>
   <details class="toolbar-dropdown" ontoggle={onToggle}>
     <summary

@@ -63,10 +63,11 @@ fn only_while_developing(dev_url: Option<Url>) -> Option<Url> {
 /// with the user's Windows account by itself: a dotless host such as
 /// http://fileserver/x.png gets an NTLM/Negotiate token without a prompt,
 /// which whoever runs that server can crack or relay. So:
-///  - `--auth-server-allowlist=_`: log in by itself only to the servers on
-///    this list, which names none (`_` is no host);
-///  - `--auth-schemes=basic,digest`: never use NTLM or Negotiate at all,
-///    even for a server that asks.
+/// - `--auth-server-allowlist=_`: log in by itself only to the servers on
+///   this list, which names none (`_` is no host);
+/// - `--auth-schemes=basic,digest`: never use NTLM or Negotiate at all,
+///   even for a server that asks.
+///
 /// The pictures still load from servers that don't ask for a login.
 /// Passing arguments replaces wry's own, so they're repeated first. Every
 /// window must start with the same arguments (WebView2 refuses a second

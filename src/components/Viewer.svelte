@@ -33,6 +33,7 @@
   import { openPaths } from '../lib/open-files';
   import { openExternal } from '../lib/tauri-api';
   import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
+  import { allowRemoteImages, remoteAllowed } from '../stores/remote-images';
 
   // No cross-fade under reduced motion, nor on the E-ink reader theme
   // (no animation at all there).
@@ -44,6 +45,29 @@
 
   let articleEl = $state<HTMLElement | null>(null);
   let scrollEl = $state<HTMLElement | null>(null);
+
+  // Pictures from the web the renderer left unloaded (MarkdownRenderer):
+  // loaded once this document's "Show" - or the setting, which then blocks
+  // none - says so. Counted so the page can offer the choice.
+  let remoteBlocked = $state(0);
+  $effect(() => {
+    const article = articleEl;
+    const d = $doc;
+    const allowed = d ? $remoteAllowed.has(d.path) : false;
+    if (!article) {
+      remoteBlocked = 0;
+      return;
+    }
+    let blocked = 0;
+    for (const img of article.querySelectorAll<HTMLImageElement>('img[data-remote-src]')) {
+      if (allowed) {
+        if (!img.getAttribute('src')) img.src = img.dataset.remoteSrc ?? '';
+      } else if (!img.getAttribute('src')) {
+        blocked += 1;
+      }
+    }
+    remoteBlocked = blocked;
+  });
 
   // The editor's code arrives separately (lib/editor-loader.ts); edit mode
   // fetches it now if the background prefetch hasn't yet.
@@ -397,6 +421,16 @@
   }
 </script>
 
+{#if remoteBlocked > 0}
+  <div class="remote-bar" role="status">
+    <span>
+      {remoteBlocked} {remoteBlocked === 1 ? 'picture' : 'pictures'} from the web
+      {remoteBlocked === 1 ? 'was' : 'were'} not loaded.
+    </span>
+    <button onclick={() => allowRemoteImages($doc?.path)}>Show</button>
+  </div>
+{/if}
+
 <div class="scroll" class:with-marginalia={$settings.marginaliaEnabled} bind:this={scrollEl}>
   {#if $doc === null}
     <div class="empty">
@@ -512,6 +546,40 @@
     width: 0;
     height: 0;
   }
+  /* Remote pictures held back: a quiet offer above the page. */
+  .remote-bar {
+    position: fixed;
+    top: 44px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 6px 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: color-mix(in srgb, var(--bg-1) 92%, transparent);
+    color: var(--fg-1);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
+  .remote-bar button {
+    border: 1px solid var(--glass-border);
+    background: var(--accent-soft);
+    color: var(--fg-0);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .remote-bar button:hover {
+    background: var(--accent);
+    color: #fff;
+  }
+
   .empty {
     margin-top: 40vh;
     color: var(--fg-2);

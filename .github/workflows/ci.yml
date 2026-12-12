@@ -53,6 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
+          components: clippy
           # The universal Mac build needs both architectures.
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
@@ -81,6 +82,11 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test
+
+      # Warnings are errors: the code stays clean as it grows.
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Build the Linux bundles
         if: runner.os == 'Linux'
