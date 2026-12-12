@@ -105,6 +105,15 @@ describe('MarkdownRenderer.render (wiki links)', () => {
     expect((await render('[[a.markdown]]')).html).toContain('href="a.markdown"');
   });
 
+  it('![[…]] is an embed placeholder (a picture or a note), for the page to fill', async () => {
+    const { html } = await render('![[diagram.png]] and ![[Other note]]');
+    expect(html).toContain('data-embed="diagram.png"');
+    expect(html).toContain('data-embed="Other note"');
+    expect(html).not.toContain('wiki-link');
+    // Escaped: a target is a name, never markup.
+    expect((await render('![[a" onmouseover="x]]')).html).toContain('&quot;');
+  });
+
   it('leaves [[it]] alone in code', async () => {
     const { html } = await render('`[[not a link]]`\n\n```\n[[not a link]]\n```');
     expect(html).not.toContain('wiki-link');

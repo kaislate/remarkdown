@@ -23,7 +23,7 @@
   import type { Debounced } from '../lib/editor/debounce';
   import { settings } from '../stores/settings';
   import { activeSession } from '../stores/sessions';
-  import { onBeforeSwitch, restoreScroll } from '../stores/tabs';
+  import { onBeforeSwitch, restoreScroll, samePath } from '../stores/tabs';
   import { onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
   import { installSmoothScroll, GLIDE_SCALES } from '../lib/smooth-scroll';
@@ -31,7 +31,9 @@
   import { activeModal } from '../stores/modals';
   import { linkAction } from '../lib/link-action';
   import { openPaths } from '../lib/open-files';
-  import { openExternal } from '../lib/tauri-api';
+  import { openExternal, readDocument, toAssetUrl } from '../lib/tauri-api';
+  import { render } from '../lib/MarkdownRenderer';
+  import { joinPath } from '../lib/image-paths';
   import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
   import { allowRemoteImages, remoteAllowed } from '../stores/remote-images';
   import { resolveVaultAlias } from '../stores/vault';
@@ -124,6 +126,64 @@
       el.removeEventListener('scroll', onScroll);
       if (frame !== null) cancelAnimationFrame(frame);
     };
+  });
+
+  // Embeds (![[…]], markdown-it-wiki.ts): a picture is shown, another note's
+  // content is read and rendered in place. One level only (an embed inside
+  // an embed is dropped), and the embedded html keeps none of its ids or
+  // block ids - it is not part of this document and must not answer for it.
+  const PICTURE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+  const NOTE = /\.(md|markdown|mkd|mdown|mkdn|mdwn)$/i;
+
+  async function fillEmbed(el: HTMLElement, target: string, dir: string, ownPath: string): Promise<void> {
+    if (PICTURE.test(target)) {
+      const img = document.createElement('img');
+      img.src = toAssetUrl(joinPath(dir, target));
+      img.alt = target.split(/[\\/]/).pop() ?? target;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      el.replaceWith(img);
+      return;
+    }
+    const path = joinPath(dir, NOTE.test(target) ? target : `${target}.md`);
+    if (samePath(path, ownPath)) {
+      el.textContent = '(this note)';
+      return;
+    }
+    el.classList.add('note-embed');
+    try {
+      const r = await readDocument(path);
+      if (r.bytes > 1024 * 1024) {
+        // Too long to show inside another note: a way there instead.
+        const a = document.createElement('a');
+        a.href = target;
+        a.textContent = target;
+        el.replaceChildren(a);
+        return;
+      }
+      const inner = await render(r.markdown, { baseDir: r.dir, toAssetUrl, blockRemoteImages: true });
+      const holder = document.createElement('div');
+      holder.innerHTML = inner.html;
+      for (const n of holder.querySelectorAll('[id]')) n.removeAttribute('id');
+      for (const n of holder.querySelectorAll('[data-block-id], [data-src]')) {
+        n.removeAttribute('data-block-id');
+        n.removeAttribute('data-src');
+      }
+      for (const n of holder.querySelectorAll('[data-embed]')) n.remove();
+      el.replaceChildren(...holder.childNodes);
+    } catch {
+      el.textContent = `(${target} not found)`;
+    }
+  }
+
+  $effect(() => {
+    const article = articleEl;
+    const d = $doc;
+    if (!article || !d) return;
+    for (const el of article.querySelectorAll<HTMLElement>('[data-embed]')) {
+      const target = el.dataset.embed ?? '';
+      if (target) void fillEmbed(el, target, d.dir, d.path);
+    }
   });
 
   // Re-attach mode: while $reattachTarget is set, the next non-empty

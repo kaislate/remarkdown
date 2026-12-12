@@ -11,6 +11,9 @@ import type MarkdownIt from 'markdown-it';
 // [[target]] or [[target|label]]; no brackets or line breaks inside.
 const WIKI = /^\[\[([^[\]|\n]+?)(?:\|([^[\]\n]+?))?\]\]/;
 
+const escapeAttr = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const DOC_EXT = /\.(md|markdown|mkd|mdown|mkdn|mdwn)$/i;
 
 // The href for a wiki target: a document path (adding .md when none is
@@ -26,20 +29,31 @@ export function wikiHref(target: string): string {
 export function wikiLinksPlugin(md: MarkdownIt): void {
   md.inline.ruler.after('backticks', 'wiki_link', (state, silent) => {
     const start = state.pos;
-    if (state.src.charCodeAt(start) !== 0x5b /* [ */ || state.src.charCodeAt(start + 1) !== 0x5b) {
+    // ![[…]] embeds (a picture, or another note's content).
+    const bang = state.src.charCodeAt(start) === 0x21; /* ! */
+    const at = bang ? start + 1 : start;
+    if (state.src.charCodeAt(at) !== 0x5b /* [ */ || state.src.charCodeAt(at + 1) !== 0x5b) {
       return false;
     }
-    const m = WIKI.exec(state.src.slice(start));
+    const m = WIKI.exec(state.src.slice(at));
     if (!m || !m[1].trim()) return false;
     if (!silent) {
-      const open = state.push('link_open', 'a', 1);
-      open.attrSet('href', wikiHref(m[1]));
-      open.attrSet('class', 'wiki-link');
-      const text = state.push('text', '', 0);
-      text.content = (m[2] ?? m[1]).trim();
-      state.push('link_close', 'a', -1);
+      if (bang) {
+        // A placeholder: the page fills it once the html is in place (it
+        // needs the document's folder, and another file may have to be
+        // read - Viewer.svelte).
+        const token = state.push('html_inline', '', 0);
+        token.content = `<span class="embed" data-embed="${escapeAttr(m[1].trim())}"></span>`;
+      } else {
+        const open = state.push('link_open', 'a', 1);
+        open.attrSet('href', wikiHref(m[1]));
+        open.attrSet('class', 'wiki-link');
+        const text = state.push('text', '', 0);
+        text.content = (m[2] ?? m[1]).trim();
+        state.push('link_close', 'a', -1);
+      }
     }
-    state.pos += m[0].length;
+    state.pos = at + m[0].length;
     return true;
   });
 }
