@@ -110,16 +110,13 @@ fn readable_document(path: &Path) -> bool {
     remarkdown::doc_paths::check_readable(path, remarkdown::doc_paths::is_document_path).is_ok()
 }
 
-// Every Markdown document under `root`, in path order. Symlinked folders are
-// not followed (a link can lead anywhere), hidden folders and node_modules
-// are skipped, and there is a cap: a vault is a folder of notes, not a disk.
-fn vault_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
+// Every file under `root`, handed to `visit` (which returns false to stop).
+// Symlinked folders are not followed (a link can lead anywhere) and
+// dot-folders / node_modules are skipped: a vault is a folder of notes, not
+// a disk.
+fn walk_tree(root: &Path, mut visit: impl FnMut(&Path) -> bool) -> std::io::Result<()> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        if found.len() >= VAULT_FILE_LIMIT {
-            break;
-        }
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
@@ -130,16 +127,102 @@ fn vault_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
                     continue;
                 }
                 stack.push(path);
-            } else if kind.is_file() && remarkdown::doc_paths::is_document_path(&path) {
-                found.push(path);
-                if found.len() >= VAULT_FILE_LIMIT {
-                    break;
-                }
+            } else if kind.is_file() && !visit(&path) {
+                return Ok(());
             }
         }
     }
+    Ok(())
+}
+
+fn vault_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    walk_tree(root, |path| {
+        if remarkdown::doc_paths::is_document_path(path) {
+            found.push(path.to_path_buf());
+        }
+        found.len() < VAULT_FILE_LIMIT
+    })?;
     found.sort();
     Ok(found)
+}
+
+#[derive(Serialize)]
+pub struct AnnotationMatch {
+    /// The Markdown document the annotations belong to.
+    pub document: String,
+    pub rel: String,
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub body: String,
+    pub lines: Option<[u32; 2]>,
+}
+
+#[tauri::command]
+pub async fn search_annotations(root: String, query: String) -> Result<Vec<AnnotationMatch>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<AnnotationMatch>, CommandError> {
+        let root = check_vault_root(&root)?;
+        Ok(search_annotations_blocking(&root, &query)?)
+    })
+    .await?
+}
+
+// Every annotation in the vault whose marked text or note contains `query`,
+// with the document and lines to open it at.
+fn search_annotations_blocking(root: &Path, query: &str) -> std::io::Result<Vec<AnnotationMatch>> {
+    let needle = query.trim().to_lowercase();
+    let mut out = Vec::new();
+    if needle.is_empty() {
+        return Ok(out);
+    }
+    let sidecar_ext = ".remarkdown.json";
+    walk_tree(root, |path| {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !name.to_ascii_lowercase().ends_with(sidecar_ext) {
+            return true;
+        }
+        let document = PathBuf::from(&path.to_string_lossy()[..path.to_string_lossy().len() - sidecar_ext.len()]);
+        if !remarkdown::doc_paths::is_document_path(&document) || !readable_document(&document) {
+            return true;
+        }
+        // A sidecar can be a link to another machine: never read through one.
+        if remarkdown::path_safety::links_off_this_machine(path) {
+            return true;
+        }
+        let Ok(bytes) = read_prefix(path, VAULT_READ_LIMIT) else { return true };
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return true };
+        let Some(list) = value.get("annotations").and_then(serde_json::Value::as_array) else { return true };
+        let rel = rel_to(root, &document);
+        for a in list {
+            let text = a
+                .pointer("/anchor/text")
+                .or_else(|| a.pointer("/shape/anchor/text"))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let body = a.get("body").and_then(serde_json::Value::as_str).unwrap_or("");
+            if !text.to_lowercase().contains(&needle) && !body.to_lowercase().contains(&needle) {
+                continue;
+            }
+            let lines = a.get("lines").and_then(serde_json::Value::as_array).and_then(|l| {
+                Some([l.first()?.as_u64()? as u32, l.get(1)?.as_u64()? as u32])
+            });
+            out.push(AnnotationMatch {
+                document: document.to_string_lossy().into_owned(),
+                rel: rel.clone(),
+                id: a.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+                kind: a.get("type").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+                text: text.chars().take(500).collect(),
+                body: body.chars().take(500).collect(),
+                lines,
+            });
+            if out.len() >= SEARCH_RESULT_LIMIT {
+                return false;
+            }
+        }
+        true
+    })?;
+    Ok(out)
 }
 
 fn rel_to(root: &Path, path: &Path) -> String {
@@ -1032,6 +1115,38 @@ mod tests {
         assert_eq!(sub[0].rel, "sub/b.md");
         // A newer search (keep_going false) stops the walk.
         assert!(search_vault_blocking(dir.path(), "here", None, || false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn annotations_are_searched_across_the_vault() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("a.md"), b"# a\n").unwrap();
+        fs::write(
+            dir.path().join("a.md.remarkdown.json"),
+            br#"{"annotations":[{"id":"n1","type":"note","anchor":{"text":"the marked words","prefix":"","suffix":"","blockHint":"p:1"},"body":"a question about caching","lines":[3,4]}]}"#,
+        )
+        .unwrap();
+        fs::write(dir.path().join("sub/b.md"), b"# b\n").unwrap();
+        fs::write(
+            dir.path().join("sub/b.md.remarkdown.json"),
+            br#"{"annotations":[{"id":"h1","type":"highlight","anchor":{"text":"Caching is hard","prefix":"","suffix":"","blockHint":"p:1"}}]}"#,
+        )
+        .unwrap();
+        let hits = search_annotations_blocking(dir.path(), "caching").unwrap();
+        let mut found: Vec<(String, String, Option<[u32; 2]>)> =
+            hits.into_iter().map(|h| (h.rel, h.id, h.lines)).collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("a.md".to_string(), "n1".to_string(), Some([3, 4])),
+                ("sub/b.md".to_string(), "h1".to_string(), None),
+            ]
+        );
+        // A sidecar whose document is gone is not searched.
+        fs::remove_file(dir.path().join("sub/b.md")).unwrap();
+        assert_eq!(search_annotations_blocking(dir.path(), "caching").unwrap().len(), 1);
     }
 
     #[test]

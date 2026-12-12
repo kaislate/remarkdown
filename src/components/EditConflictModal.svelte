@@ -6,6 +6,7 @@
   import { activeModal, closeModal } from '../stores/modals';
   import { sessions } from '../stores/sessions';
   import { resolveEditConflict, type ConflictChoice } from '../lib/edit-save';
+  import { focusTrap } from '../lib/focus-trap';
 
   const session = $derived.by(() => {
     const m = $activeModal;
@@ -44,7 +45,7 @@
   <div class="scrim" role="presentation">
     <div
       class="confirm-panel glass"
-      role="alertdialog"
+      role="alertdialog" use:focusTrap
       aria-modal="true"
       aria-labelledby="edit-conflict-title"
       aria-describedby="edit-conflict-desc"

@@ -172,6 +172,7 @@ fn main() {
             commands::open_folder_dialog,
             commands::list_markdown_files,
             commands::search_vault,
+            commands::search_annotations,
             commands::vault_tags,
             commands::save_pasted_image,
             commands::read_document,

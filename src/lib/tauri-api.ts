@@ -63,6 +63,21 @@ export async function vaultTags(root: string): Promise<VaultTag[]> {
   return await invoke<VaultTag[]>('vault_tags', { root });
 }
 
+export interface AnnotationMatch {
+  document: string;
+  rel: string;
+  id: string;
+  kind: string;
+  text: string;
+  body: string;
+  lines: [number, number] | null;
+}
+
+// The vault's annotations (every sidecar) whose marked text or note matches.
+export async function searchAnnotations(root: string, query: string): Promise<AnnotationMatch[]> {
+  return await invoke<AnnotationMatch[]>('search_annotations', { root, query });
+}
+
 // A picture for the editor's Image button; starts in the document's folder.
 export async function openImageDialog(startDir?: string): Promise<string | null> {
   return await invoke<string | null>('open_image_dialog', { startDir: startDir ?? null });

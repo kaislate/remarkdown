@@ -8,6 +8,7 @@
   import { goToOpen } from '../stores/go-to';
   import { whatsNewPages, ALSO_NEW, WHATS_NEW_VERSION } from '../lib/whats-new';
   import Depiction from './settings/Depiction.svelte';
+  import { focusTrap } from '../lib/focus-trap';
 
   const isOpen = $derived($activeModal?.kind === 'whats-new');
   const pages = $derived(isOpen ? whatsNewPages() : []);
@@ -50,7 +51,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="whats-new glass"
-      role="dialog"
+      role="dialog" use:focusTrap
       aria-modal="true"
       aria-labelledby="whats-new-title"
       tabindex="-1"
