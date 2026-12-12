@@ -72,6 +72,7 @@ fn only_while_developing(dev_url: Option<Url>) -> Option<Url> {
 /// Passing arguments replaces wry's own, so they're repeated first. Every
 /// window must start with the same arguments (WebView2 refuses a second
 /// set in the same data folder), which lock_to_app makes sure of.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const WEBVIEW2_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --auth-server-allowlist=_ --auth-schemes=basic,digest";
 
 /// `builder`, refusing any top-level navigation away from the app and any
