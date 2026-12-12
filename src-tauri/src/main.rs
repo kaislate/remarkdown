@@ -180,6 +180,7 @@ fn main() {
             commands::read_document,
             commands::write_sidecar,
             commands::write_document,
+            commands::create_document_if_missing,
             commands::push_recent,
             commands::list_recent,
             commands::clear_recent,

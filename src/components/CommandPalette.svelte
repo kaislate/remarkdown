@@ -13,6 +13,7 @@
   import { chooseVault, openDailyNote, refreshVault, switcherOpen, vaultFiles, vaultSearchOpen, vaultRoot } from '../stores/vault';
   import { editorInsert } from '../stores/editor-insert';
   import { editMode } from '../stores/edit-mode';
+  import { activeSession } from '../stores/sessions';
   import { addToast } from '../stores/toasts';
   import { readDocument } from '../lib/tauri-api';
   import { formatShortcut } from '../lib/shortcuts';
@@ -55,8 +56,12 @@
       addToast({ kind: 'warning', message: 'Open a document in edit mode to insert a template.' });
       return;
     }
+    // The tab as it is now: if the user switches while the file is read, the
+    // insert is dropped rather than written into another document.
+    const session = get(activeSession).id;
     try {
-      editorInsert.set((await readDocument(path)).markdown);
+      const text = (await readDocument(path)).markdown;
+      editorInsert.set({ text, session });
     } catch (e) {
       addToast({ kind: 'error', message: `Could not read the template: ${String(e)}` });
     }

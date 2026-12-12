@@ -3,16 +3,17 @@
 // only; the files are read fresh), and read in the background on launch.
 import { get, writable } from 'svelte/store';
 import {
-  checkPathsExist,
+  createDocumentIfMissing,
   listMarkdownFiles,
   openFolderDialog,
   vaultTags,
-  writeDocument,
   type VaultFile,
   type VaultTag,
 } from '../lib/tauri-api';
 import { openPaths } from '../lib/open-files';
+import { platform } from '../lib/platform';
 import { addToast } from './toasts';
+import { samePath } from './tabs';
 
 const KEY = 'rmd-vault';
 
@@ -53,12 +54,20 @@ export async function refreshVault(): Promise<void> {
 // its path is given back instead of the alias's (which is not a file).
 // Matching is by file name without extension, as a bare `[[…]]` link is.
 export function resolveVaultAlias(path: string): string {
+  const files = get(vaultFiles);
+  // A real file is never redirected: an alias must not hijack an ordinary
+  // link to a note that exists.
+  if (files.some((f) => samePath(f.path, path))) return path;
   const name = (path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '').toLowerCase();
   if (!name) return path;
-  for (const file of get(vaultFiles)) {
-    if (file.aliases.some((a) => a.toLowerCase() === name)) return file.path;
-  }
-  return path;
+  const matches = files.filter((f) => f.aliases.some((a) => a.toLowerCase() === name));
+  if (matches.length === 0) return path;
+  const dir = path.slice(0, Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1).toLowerCase();
+  const near = matches.filter((f) => f.path.toLowerCase().startsWith(dir));
+  // The one in the same folder wins; a name two notes claim is left alone
+  // rather than sending the user to a coin-flipped one.
+  if (near.length === 1) return near[0].path;
+  return matches.length === 1 ? matches[0].path : path;
 }
 
 // Today's note in the vault root: opened if it exists, made if not.
@@ -67,22 +76,17 @@ export async function openDailyNote(): Promise<void> {
   const root = get(vaultRoot)!;
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const sep = root.includes('\\') ? '\\' : '/';
+  // The platform's separator (a vault folder can have the other one in its
+  // name on macOS or Linux).
+  const sep = platform() !== 'windows' ? '/' : root.includes('/') && !root.includes('\\') ? '/' : '\\';
   const path = `${root.replace(/[\\/]+$/, '')}${sep}${date}.md`;
-  let exists = false;
   try {
-    exists = (await checkPathsExist([path]))[0];
-  } catch {
-    exists = false;
-  }
-  if (!exists) {
-    try {
-      await writeDocument(path, `# ${date}\n\n`, null);
-    } catch (e) {
-      addToast({ kind: 'error', message: `Could not make today's note: ${String(e)}` });
-      return;
-    }
-    await refreshVault();
+    // Made only if nothing is there, in one step: a note that exists (even
+    // one that can't be read right now) is never replaced.
+    if (await createDocumentIfMissing(path, `# ${date}\n\n`)) await refreshVault();
+  } catch (e) {
+    addToast({ kind: 'error', message: `Could not make today's note: ${String(e)}` });
+    return;
   }
   await openPaths([path]);
 }

@@ -11,7 +11,13 @@ export function focusTrap(node: HTMLElement) {
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (!node.hasAttribute('tabindex')) node.tabIndex = -1;
 
-  const items = (): HTMLElement[] => Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE));
+  // What can take focus, hidden things aside. A test environment has no
+  // layout (nothing has a box), so then everything counts.
+  const items = (): HTMLElement[] => {
+    const all = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE));
+    const shown = all.filter((el) => el.getClientRects().length > 0);
+    return shown.length > 0 ? shown : all;
+  };
 
   function onKeydown(e: KeyboardEvent): void {
     if (e.key !== 'Tab') return;
@@ -20,7 +26,13 @@ export function focusTrap(node: HTMLElement) {
     const first = list[0];
     const last = list[list.length - 1];
     const at = document.activeElement;
-    if (e.shiftKey && (at === first || at === node)) {
+    // Also when focus is outside already (a click on the scrim leaves it on
+    // body): Tab must come back in, not walk the page behind.
+    const inside = at instanceof HTMLElement && node.contains(at);
+    if (!inside || at === node) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && at === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && at === last) {

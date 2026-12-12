@@ -396,14 +396,20 @@
     currentEditorRoot.set(view.dom);
     // A template from the command palette: parsed as Markdown and put in at
     // the cursor (plain text if it can't be parsed).
-    unsubInsert = editorInsert.subscribe((text) => {
+    unsubInsert = editorInsert.subscribe((pending) => {
       const v = view;
-      if (!text || !v) return;
+      if (!pending || !v || !session || pending.session !== session.id) return;
       editorInsert.set(null);
+      // An empty template would delete the selection.
+      if (!pending.text.trim()) return;
       try {
-        v.dispatch(v.state.tr.replaceSelection(new Slice(parseMarkdownToDoc(text).content, 0, 0)).scrollIntoView());
+        v.dispatch(v.state.tr.replaceSelection(new Slice(parseMarkdownToDoc(pending.text).content, 0, 0)).scrollIntoView());
       } catch {
-        v.dispatch(v.state.tr.insertText(text, v.state.selection.from));
+        try {
+          v.dispatch(v.state.tr.insertText(pending.text, v.state.selection.from));
+        } catch {
+          // The editor changed under it: nothing to do.
+        }
       }
       v.focus();
     });
@@ -430,6 +436,8 @@
   onDestroy(() => {
     offBeforeSwitch();
     unsubInsert?.();
+    // A template waiting for this tab goes with it (nothing else would take it).
+    editorInsert.update((pending) => (pending && session && pending.session === session.id ? null : pending));
     if (parentEl) {
       parentEl.removeEventListener('mouseup', onSelectionMaybeChanged);
       parentEl.removeEventListener('keyup', onSelectionMaybeChanged);

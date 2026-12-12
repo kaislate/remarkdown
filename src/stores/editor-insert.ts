@@ -3,4 +3,11 @@
 // open nothing happens.
 import { writable } from 'svelte/store';
 
-export const editorInsert = writable<string | null>(null);
+export interface EditorInsert {
+  text: string;
+  // The tab it was asked for: if the user switched meanwhile, the editor that
+  // gets it is not the one it was meant for, and drops it.
+  session: string;
+}
+
+export const editorInsert = writable<EditorInsert | null>(null);

@@ -9,11 +9,11 @@ use remarkdown::doc_paths::{check_readable, document_path, is_document_path};
 // The document core (reading, writing, the path and size checks) lives in the
 // shared library now: the console CLI uses it without this webview stack.
 use remarkdown::document::{
-    open_to_read, read_document_blocking, sha256_hex, sha256_of_reader, sidecar_path_for,
-    write_sidecar_blocking, ReadDocumentResult, SidecarExpect, DOCUMENT_LIMIT,
+    open_to_read, read_capped, read_document_blocking, sha256_hex, sha256_of_reader,
+    sidecar_path_for, write_sidecar_blocking, ReadDocumentResult, SidecarExpect, DOCUMENT_LIMIT,
 };
 #[cfg(test)]
-use remarkdown::document::{read_capped, ReadRefused, SIDECAR_LIMIT};
+use remarkdown::document::{ReadRefused, SIDECAR_LIMIT};
 // The error lives in the shared core now (src/error.rs); kept under this path
 // so every module here still reads `crate::commands::CommandError`.
 pub use remarkdown::error::CommandError;
@@ -61,10 +61,29 @@ pub struct VaultFile {
 // line `aliases:` then `- one` items, an inline `[a, b]`, or one value.
 fn aliases_of(text: &str) -> Vec<String> {
     const LIMIT: usize = 20;
-    let unquote = |s: &str| {
-        s.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string()
-    };
+    let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string();
+    // A comma outside quotes separates inline items (`["a, b", c]`).
+    fn split_inline(s: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        let mut quote: Option<char> = None;
+        for c in s.chars() {
+            match quote {
+                Some(q) if c == q => quote = None,
+                Some(_) => cur.push(c),
+                None if c == '"' || c == '\'' => quote = Some(c),
+                None if c == ',' => {
+                    out.push(std::mem::take(&mut cur));
+                }
+                None => cur.push(c),
+            }
+        }
+        out.push(cur);
+        out
+    }
     let mut out = Vec::new();
+    // A byte-order mark is not a `-`.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.lines();
     if lines.next().map(str::trim_end) != Some("---") {
         return out;
@@ -83,7 +102,7 @@ fn aliases_of(text: &str) -> Vec<String> {
                 }
                 continue;
             }
-            // A non-item line ends the list (indented comments aside).
+            // A non-item line ends the list (blank lines and comments aside).
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
@@ -94,11 +113,14 @@ fn aliases_of(text: &str) -> Vec<String> {
             .or_else(|| trimmed.strip_prefix("alias:"));
         let Some(rest) = rest else { continue };
         let rest = rest.trim();
+        // `aliases: # none`, `aliases: |` (a block scalar): no list here.
         if rest.is_empty() {
             in_list = true;
+        } else if rest.starts_with('#') || rest.starts_with('|') || rest.starts_with('>') {
+            continue;
         } else if rest.starts_with('[') {
-            for part in rest.trim_matches(|c| c == '[' || c == ']').split(',') {
-                let a = unquote(part);
+            for part in split_inline(rest.trim_matches(|c| c == '[' || c == ']')) {
+                let a = unquote(&part);
                 if !a.is_empty() && out.len() < LIMIT {
                     out.push(a);
                 }
@@ -111,6 +133,29 @@ fn aliases_of(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Creates `path` with `markdown` only if nothing is there, and says whether
+/// it did. A daily note must never replace one that exists - even one that
+/// can't be read right now (locked, syncing) - and checking then writing
+/// would leave a gap for another program to slip in.
+#[tauri::command]
+pub async fn create_document_if_missing(path: String, markdown: String) -> Result<bool, CommandError> {
+    on_blocking_thread(move || create_document_if_missing_blocking(path, markdown)).await?
+}
+
+fn create_document_if_missing_blocking(path: String, markdown: String) -> Result<bool, CommandError> {
+    use std::io::Write;
+    let p = document_path(&path)?;
+    match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+        Ok(mut file) => {
+            file.write_all(markdown.as_bytes())?;
+            file.sync_all()?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[derive(Serialize)]
@@ -271,16 +316,25 @@ pub struct AnnotationMatch {
 
 #[tauri::command]
 pub async fn search_annotations(root: String, query: String) -> Result<Vec<AnnotationMatch>, CommandError> {
+    use std::sync::atomic::Ordering;
+    let mine = SEARCH_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     on_blocking_thread(move || -> Result<Vec<AnnotationMatch>, CommandError> {
         let root = check_vault_root(&root)?;
-        Ok(search_annotations_blocking(&root, &query)?)
+        Ok(search_annotations_blocking(&root, &query, || {
+            SEARCH_GENERATION.load(Ordering::SeqCst) == mine
+        })?)
     })
     .await?
 }
 
 // Every annotation in the vault whose marked text or note contains `query`,
-// with the document and lines to open it at.
-fn search_annotations_blocking(root: &Path, query: &str) -> std::io::Result<Vec<AnnotationMatch>> {
+// with the document and lines to open it at. `keep_going` is asked per file:
+// false means a newer search replaced this one.
+fn search_annotations_blocking(
+    root: &Path,
+    query: &str,
+    keep_going: impl Fn() -> bool,
+) -> std::io::Result<Vec<AnnotationMatch>> {
     let needle = query.trim().to_lowercase();
     let mut out = Vec::new();
     if needle.is_empty() {
@@ -288,6 +342,9 @@ fn search_annotations_blocking(root: &Path, query: &str) -> std::io::Result<Vec<
     }
     let sidecar_ext = ".remarkdown.json";
     walk_tree(root, |path| {
+        if !keep_going() {
+            return false;
+        }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !name.to_ascii_lowercase().ends_with(sidecar_ext) {
             return true;
@@ -314,8 +371,10 @@ fn search_annotations_blocking(root: &Path, query: &str) -> std::io::Result<Vec<
             if !text.to_lowercase().contains(&needle) && !body.to_lowercase().contains(&needle) {
                 continue;
             }
+            // Saturated: a crafted sidecar can write a number past u32.
+            let line = |v: Option<&serde_json::Value>| v?.as_u64().map(|n| n.min(u32::MAX as u64) as u32);
             let lines = a.get("lines").and_then(serde_json::Value::as_array).and_then(|l| {
-                Some([l.first()?.as_u64()? as u32, l.get(1)?.as_u64()? as u32])
+                Some([line(l.first())?, line(l.get(1))?])
             });
             out.push(AnnotationMatch {
                 document: document.to_string_lossy().into_owned(),
@@ -1249,7 +1308,7 @@ mod tests {
             br#"{"annotations":[{"id":"h1","type":"highlight","anchor":{"text":"Caching is hard","prefix":"","suffix":"","blockHint":"p:1"}}]}"#,
         )
         .unwrap();
-        let hits = search_annotations_blocking(dir.path(), "caching").unwrap();
+        let hits = search_annotations_blocking(dir.path(), "caching", || true).unwrap();
         let mut found: Vec<(String, String, Option<[u32; 2]>)> =
             hits.into_iter().map(|h| (h.rel, h.id, h.lines)).collect();
         found.sort();
@@ -1262,7 +1321,7 @@ mod tests {
         );
         // A sidecar whose document is gone is not searched.
         fs::remove_file(dir.path().join("sub/b.md")).unwrap();
-        assert_eq!(search_annotations_blocking(dir.path(), "caching").unwrap().len(), 1);
+        assert_eq!(search_annotations_blocking(dir.path(), "caching", || true).unwrap().len(), 1);
     }
 
     #[test]
@@ -1278,6 +1337,27 @@ mod tests {
         assert!(aliases_of("---\ntitle: x\n---\naliases: not-in-matter").is_empty());
         // A blank line inside the list doesn't end it; the next key does.
         assert_eq!(aliases_of("---\naliases:\n  - A\n\n  - B\ntitle: x\n---\n"), ["A", "B"]);
+        // YAML corners: a byte-order mark, a comment as the value, a block
+        // scalar, and commas inside quotes.
+        assert_eq!(aliases_of("\u{feff}---\naliases: [A]\n---\n"), ["A"]);
+        assert!(aliases_of("---\naliases: # none\n---\n").is_empty());
+        assert!(aliases_of("---\naliases: |\n  text\n---\n").is_empty());
+        assert_eq!(aliases_of("---\naliases: [\"a, b\", c]\n---\n"), ["a, b", "c"]);
+    }
+
+    #[test]
+    fn a_daily_note_is_never_replaced() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("2026-12-12.md");
+        let p = path.to_string_lossy().into_owned();
+        assert!(create_document_if_missing_blocking(p.clone(), "# mine\n".into()).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# mine\n");
+        // One that exists (even with other words) is left exactly as it is.
+        assert!(!create_document_if_missing_blocking(p, "# other\n".into()).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# mine\n");
+        // Not a document: refused.
+        let other = dir.path().join("x.txt");
+        assert!(create_document_if_missing_blocking(other.to_string_lossy().into_owned(), "x".into()).is_err());
     }
 
     #[test]

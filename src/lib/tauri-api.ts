@@ -206,6 +206,12 @@ export async function writeDocument(path: string, markdown: string, expectedSha:
   return await invoke<string>('write_document', { path, markdown, expectedSha256: expectedSha });
 }
 
+// Creates the document only if nothing is there (never replaces one), in one
+// step; resolves to whether it created it.
+export async function createDocumentIfMissing(path: string, markdown: string): Promise<boolean> {
+  return await invoke<boolean>('create_document_if_missing', { path, markdown });
+}
+
 export async function pushRecent(path: string, max?: number): Promise<string[]> {
   return await invoke<string[]>('push_recent', { path, max });
 }

@@ -64,6 +64,9 @@
       return;
     }
     const mine = ++seq;
+    // Nothing stale stays on screen while the new search runs.
+    annResults = [];
+    results = [];
     const timer = setTimeout(async () => {
       try {
         if (annotations) {
@@ -173,7 +176,7 @@
           <div class="empty">{text ? `No annotation matches “${text}”.` : 'Type a word to look for in your notes and marks.'}</div>
         {:else}
           <ul bind:this={listEl}>
-            {#each annShown as a, i (a.id)}
+            {#each annShown as a, i (`${a.document}:${a.id}:${i}`)}
               <li class:on={i === index}>
                 <button onclick={() => openAnnotation(a)} onmouseenter={() => (index = i)}>
                   <span class="name">{a.body || a.text || '(empty)'}</span>

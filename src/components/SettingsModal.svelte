@@ -228,7 +228,7 @@
                   <div>
                     <div class="about-title">Custom CSS</div>
                     <p class="about-desc">
-                      Every .css file in the snippets folder is loaded over the app's own styles.
+                      Every .css file in the snippets folder is loaded over the app's own styles. It is trusted CSS: it can change anything on screen, so only add files you wrote or read.
                       {#if snippetsDir}<span class="cli-path">{snippetsDir}</span>{/if}
                     </p>
                   </div>
