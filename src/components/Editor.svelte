@@ -9,7 +9,7 @@
   import type { StarterKind } from '../lib/editor/mermaid-commands';
   import { insertFootnote } from '../lib/editor/footnote-commands';
   import { currentBlockStyle, setBlockStyle, insertDivider, insertFormula, insertImage, type BlockStyle } from '../lib/editor/block-commands';
-  import { openImageDialog, toAssetUrl } from '../lib/tauri-api';
+  import { openImageDialog, savePastedImage, toAssetUrl } from '../lib/tauri-api';
   import { imageSrcFor, resolveImageSrc } from '../lib/image-paths';
   import { addToast } from '../stores/toasts';
   import { editorSchema } from '../lib/editor/schema';
@@ -92,6 +92,54 @@
     const alt = name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
     v.focus();
     insertImage(dir ? imageSrcFor(dir, picked) : picked, alt)(v.state, v.dispatch);
+  }
+
+  // Bytes over the IPC as text (base64): a picture is not JSON-friendly.
+  function toBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  // A picture pasted into the editor (a screenshot, one copied from a
+  // browser or a file manager): written beside the document and linked
+  // relative to it, as the Image button does with one picked from disk.
+  async function pasteImage(v: EditorView, file: File) {
+    const d = session ? get(session.doc) : null;
+    const dir = docDir();
+    if (!d || !dir) {
+      addToast({ kind: 'warning', message: 'Save the document before pasting a picture into it.' });
+      return;
+    }
+    const ext = (file.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
+    const name = /\.[a-z0-9]+$/i.test(file.name) ? file.name : `pasted-image.${ext}`;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const saved = await savePastedImage(d.path, name, toBase64(bytes));
+      v.focus();
+      const alt = name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+      insertImage(imageSrcFor(dir, saved), alt)(v.state, v.dispatch);
+    } catch (e) {
+      addToast({ kind: 'error', message: `Couldn't add the picture: ${String(e)}` });
+    }
+  }
+
+  // Only an image from the clipboard is taken over; text pastes as usual.
+  function onPaste(e: ClipboardEvent) {
+    const v = view;
+    if (!v) return;
+    for (const item of e.clipboardData?.items ?? []) {
+      if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+      const file = item.getAsFile();
+      if (!file) continue;
+      e.preventDefault();
+      e.stopPropagation();
+      void pasteImage(v, file);
+      return;
+    }
   }
 
   function updateBubble() {
@@ -344,6 +392,7 @@
     currentEditorRoot.set(view.dom);
     parentEl.addEventListener('mouseup', onSelectionMaybeChanged);
     parentEl.addEventListener('keyup', onSelectionMaybeChanged);
+    parentEl.addEventListener('paste', onPaste);
     document.addEventListener('mousedown', onAnyMouseDown);
     // The Text style follows the cursor however it moves (only the
     // toolbar label, so no race with the bubble — see below).
@@ -366,6 +415,7 @@
     if (parentEl) {
       parentEl.removeEventListener('mouseup', onSelectionMaybeChanged);
       parentEl.removeEventListener('keyup', onSelectionMaybeChanged);
+      parentEl.removeEventListener('paste', onPaste);
     }
     document.removeEventListener('mousedown', onAnyMouseDown);
     document.removeEventListener('selectionchange', onSelectionChange);

@@ -119,23 +119,18 @@ describe('elementsForLines: fallbacks follow the file, not the page', () => {
   });
 
   it('a huge range on a long page stays linear', async () => {
-    // A guard against a pathological (quadratic) walk, not a benchmark:
-    // this file runs beside 222 others on the same CPU, so an absolute time
-    // says more about the machine than the code. Four times the blocks
-    // should cost about four times as much; quadratic would cost sixteen.
-    const time = async (blocks: number): Promise<number> => {
-      const root = await article(Array.from({ length: blocks }, (_, i) => `Para ${i}`).join('\n\n'));
-      const t = performance.now();
-      expect(elementsForLines(root, 1, 9_999_999)).toHaveLength(blocks);
-      return performance.now() - t;
-    };
-    // Best of three: the fastest run is what the code can do; a slow one is
-    // the machine (223 test files share it).
-    const best = async (blocks: number) => Math.min(await time(blocks), await time(blocks), await time(blocks));
-    await time(500); // warm-up (first layout, caches)
-    const small = await best(1500);
-    const big = await best(6000);
-    expect(big).toBeLessThan(15_000); // a ceiling for a very loaded machine
-    expect(big / Math.max(small, 1)).toBeLessThan(10);
+    // The property is linear work, not a time: the page is walked once, not
+    // once per block. Counted as DOM lookups, which is what a quadratic
+    // regression would multiply - a clock would only say how busy the
+    // machine is (this file runs beside 225 others).
+    const root = await article(Array.from({ length: 6000 }, (_, i) => `Para ${i}`).join('\n\n'));
+    const spy = vi.spyOn(Element.prototype, 'querySelectorAll');
+    try {
+      expect(elementsForLines(root, 1, 9_999_999)).toHaveLength(6000);
+    } finally {
+      // A handful for the blocks and the constant fallback probes.
+      expect(spy.mock.calls.length).toBeLessThan(50);
+      spy.mockRestore();
+    }
   });
 });

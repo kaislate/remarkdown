@@ -30,16 +30,17 @@ fn tools() -> Value {
         },
         {
             "name": "add_note",
-            "description": "Leave a re.mark (a margin note) on a passage of a Markdown document. It shows in remarkdown beside the text.",
+            "description": "Leave a re.mark (a margin note) on a passage of a Markdown document, or reply to an existing annotation (replyTo: its id - then the anchor is the one it answers). It shows in remarkdown beside the text.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string" },
-                    "text": { "type": "string", "description": "The exact text the note is about" },
+                    "text": { "type": "string", "description": "The exact text the note is about (not needed with replyTo)" },
                     "body": { "type": "string", "description": "The note itself" },
+                    "replyTo": { "type": "string", "description": "The id of the annotation this answers" },
                     "author": { "type": "string", "description": "Who wrote it (default ai)" }
                 },
-                "required": ["path", "text", "body"]
+                "required": ["path", "body"]
             }
         },
         {
@@ -156,28 +157,54 @@ fn call(name: &str, args: &Value) -> Result<String, String> {
             serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())
         }
         "add_note" => {
-            let text = args.get("text").and_then(Value::as_str).ok_or("text is needed")?;
             let body = args.get("body").and_then(Value::as_str).ok_or("body is needed")?;
             let author = args.get("author").and_then(Value::as_str).unwrap_or("ai");
-            let note = json!({
-                "id": new_id(),
-                "type": "note",
-                "anchor": { "text": text, "prefix": "", "suffix": "", "blockHint": "" },
-                "body": body,
-                "author": author,
-                "status": "open",
-                "createdAt": now_iso(),
-                "updatedAt": now_iso(),
-            });
-            let id = note["id"].as_str().unwrap_or_default().to_string();
+            let reply_to = args.get("replyTo").and_then(Value::as_str).map(str::to_string);
+            let text = args.get("text").and_then(Value::as_str);
+            if reply_to.is_none() && text.is_none() {
+                return Err("text is needed (or replyTo, to answer an annotation)".into());
+            }
+            let id = new_id();
+            let said = id.clone();
+            let now = now_iso();
+            let mut about = String::new();
             change(path, |list| {
+                // A reply sits on what it answers: the same anchor.
+                let anchor = match &reply_to {
+                    Some(parent) => list
+                        .iter()
+                        .find(|a| a.get("id").and_then(Value::as_str) == Some(parent.as_str()))
+                        .and_then(|a| a.get("anchor"))
+                        .cloned()
+                        .ok_or(format!("no annotation {parent} to reply to"))?,
+                    None => json!({
+                        "text": text.unwrap_or_default(), "prefix": "", "suffix": "", "blockHint": "",
+                    }),
+                };
+                about = anchor.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
                 if list.len() >= MAX_ANNOTATIONS {
                     return Err(format!("the annotations file already holds {MAX_ANNOTATIONS}"));
+                }
+                let mut note = json!({
+                    "id": id,
+                    "type": "note",
+                    "anchor": anchor,
+                    "body": body,
+                    "author": author,
+                    "status": "open",
+                    "createdAt": now,
+                    "updatedAt": now,
+                });
+                if let Some(parent) = &reply_to {
+                    note["replyTo"] = json!(parent);
                 }
                 list.push(note);
                 Ok(())
             })?;
-            Ok(format!("Added re.mark {id} on \"{text}\"."))
+            Ok(match reply_to {
+                Some(parent) => format!("Replied to {parent} with re.mark {said}."),
+                None => format!("Added re.mark {said} on \"{about}\"."),
+            })
         }
         "set_note_status" => {
             let id = args.get("id").and_then(Value::as_str).ok_or("id is needed")?;
@@ -593,6 +620,23 @@ mod tests {
         assert_eq!(done["result"]["isError"], json!(null));
         let again = crate::cli::summary_of(&path).unwrap();
         assert_eq!(again["annotations"][0]["status"], "resolved");
+    }
+
+    #[test]
+    fn a_reply_lands_on_the_note_it_answers() {
+        let (_dir, path) = doc_with_sidecar();
+        call("add_note", &json!({ "path": path, "text": "The words.", "body": "a question" })).unwrap();
+        let first = crate::cli::summary_of(&path).unwrap()["annotations"][0]["id"].as_str().unwrap().to_string();
+        let said = call("add_note", &json!({ "path": path, "replyTo": first, "body": "the answer" })).unwrap();
+        assert!(said.contains("Replied"), "{said}");
+        let read = crate::cli::summary_of(&path).unwrap();
+        assert_eq!(read["annotations"][1]["replyTo"], first);
+        // The same anchor as what it answers.
+        assert_eq!(read["annotations"][1]["text"], "The words.");
+        assert_eq!(read["annotations"][1]["body"], "the answer");
+        // A reply to nothing says so, and writes nothing.
+        assert!(call("add_note", &json!({ "path": path, "replyTo": "nope", "body": "x" })).is_err());
+        assert_eq!(crate::cli::summary_of(&path).unwrap()["annotations"].as_array().unwrap().len(), 2);
     }
 
     #[test]

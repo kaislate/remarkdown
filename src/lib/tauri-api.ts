@@ -27,6 +27,12 @@ export async function openImageDialog(startDir?: string): Promise<string | null>
   return await invoke<string | null>('open_image_dialog', { startDir: startDir ?? null });
 }
 
+// Saves a pasted picture beside the document (base64 bytes) and returns its
+// path (commands.rs save_pasted_image).
+export async function savePastedImage(docPath: string, name: string, data: string): Promise<string> {
+  return await invoke<string>('save_pasted_image', { docPath, name, data });
+}
+
 // A file on a share that has stopped answering (a stalled network mount, a
 // link into a /net automount) keeps a read waiting for good, and opens run
 // one at a time (runOpenExclusive), so every later open in the window would

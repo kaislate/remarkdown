@@ -82,8 +82,11 @@ connection. A typical client configuration:
 | Tool | Arguments | What it does |
 |---|---|---|
 | `read_annotations` | `path` | Every annotation on a document, as the `--json` output above |
-| `add_note` | `path`, `text`, `body`, optional `author` | Adds a re.mark anchored to the exact `text`, status `open`, author `ai` by default |
+| `read_lines` | `path`, optional `start` / `end` | Part of the document, numbered as annotations' lines are (400 at a time) |
+| `add_note` | `path`, `body`, `text` or `replyTo`, optional `author` | Adds a re.mark on the exact `text`, or a reply to an annotation (same anchor), status `open`, author `ai` by default |
 | `set_note_status` | `path`, `id`, `status` (`open` or `resolved`) | Marks a note resolved or reopens it |
+| `export_review` | `path` | The annotations as a readable Markdown review with a JSON block at the end |
+| `import_review` | `path`, `markdown` | Merges such a review back: by id, updating notes and status, adding new ones |
 
 A failed tool returns `isError: true` with a readable message - read it and
 adjust, don't retry blindly.
@@ -95,9 +98,11 @@ adjust, don't retry blindly.
 2. **Quote to anchor.** `add_note`'s `text` must be the exact words the note is
    about (a short, unique run of the passage). remarkdown finds it again even
    after edits, but an exact quote resolves cleanly the first time.
-3. **Answer as notes, then resolve.** Reply with `add_note` (say who you are:
+3. **Answer as notes, then resolve.** Reply with
+   `add_note { replyTo: "<the note's id>", body: "…" }` (say who you are:
    `author: "ai"`), and call `set_note_status … "resolved"` only once the
-   user's question is actually answered.
+   user's question is actually answered. The reply sits on the same passage
+   as what it answers, and shows in remarkdown as part of that thread.
 4. **Refer to places as `path:lines`.** It is the vocabulary the app, the
    terminal and the user share; `lines` from `read_annotations` gives it.
 5. **Don't hand-edit the sidecar while the app is open** if you can use the

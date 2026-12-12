@@ -1,6 +1,8 @@
 <script lang="ts">
   import { get } from 'svelte/store';
-  import { resolvedAnnots, currentViewerRoot, annots, replaceAll, updateAnnotation } from '../stores/annots';
+  import { resolvedAnnots, currentViewerRoot, annots, addAnnotation, replaceAll, updateAnnotation } from '../stores/annots';
+  import { threadsOf } from '../lib/threads';
+  import { ulid } from 'ulid';
   import { viewerScroll } from '../stores/viewport';
   import { doc } from '../stores/doc';
   import { settings } from '../stores/settings';
@@ -22,17 +24,61 @@
   }
 
   // Resolved notes only — orphaned notes live in their own panel and
-  // can't be jumped-to anyway. Their contexts are only shown while the
-  // panel is open (closed, just the count), so only worked out then.
-  const notes = $derived(
-    $resolvedAnnots
+  // can't be jumped-to anyway. Grouped into threads (a reply is a note with
+  // replyTo), a reply listed under what it answers. Their contexts are only
+  // shown while the panel is open (closed, just the count), so only worked
+  // out then.
+  interface Row {
+    note: Note;
+    range: Range;
+    context: string;
+    reply: boolean;
+  }
+  const rows = $derived.by((): Row[] => {
+    const all = $resolvedAnnots
       .filter((r) => r.annotation.type === 'note')
-      .map((r) => ({
-        note: r.annotation as Note,
-        range: r.range,
-        context: open ? contextFor(r.range) : '',
-      })),
-  );
+      .map((r) => ({ note: r.annotation as Note, range: r.range }));
+    const byId = new Map(all.map((x) => [x.note.id, x]));
+    const out: Row[] = [];
+    for (const thread of threadsOf(all.map((x) => x.note))) {
+      const root = byId.get(thread.root.id);
+      if (root) out.push({ ...root, context: open ? contextFor(root.range) : '', reply: false });
+      for (const reply of thread.replies) {
+        const at = byId.get(reply.id);
+        if (at) out.push({ ...at, context: '', reply: true });
+      }
+    }
+    return out;
+  });
+  const count = $derived(rows.length);
+
+  // Answering a note: a new note with the same anchor, replyTo the one it
+  // answers.
+  let replyingTo = $state<string | null>(null);
+  let replyText = $state('');
+
+  function startReply(id: string): void {
+    replyingTo = id;
+    replyText = '';
+  }
+
+  function sendReply(parent: Note): void {
+    const body = replyText.trim();
+    if (!body) return;
+    const now = new Date().toISOString();
+    addAnnotation({
+      id: ulid(),
+      type: 'note',
+      anchor: { ...parent.anchor },
+      body,
+      replyTo: parent.id,
+      status: 'open',
+      createdAt: now,
+      updatedAt: now,
+    } as Note);
+    replyingTo = null;
+    replyText = '';
+  }
 
   function jumpTo(range: Range) {
     const scrollEl = $viewerScroll;
@@ -145,14 +191,14 @@
       class="pill glass glass-pill"
       aria-label={open
         ? 'Close re.marks panel'
-        : `Open re.marks panel (${notes.length} ${notes.length === 1 ? 'note' : 'notes'})`}
+        : `Open re.marks panel (${count} ${count === 1 ? 'note' : 'notes'})`}
       aria-expanded={open}
-      title={`re.marks (${notes.length})`}
+      title={`re.marks (${count})`}
       onclick={() => (open = !open)}
     >
       <span class="wordmark">re<span class="brand-dot">.</span>marks</span>
-      {#if notes.length > 0}
-        <span class="count">{notes.length}</span>
+      {#if count > 0}
+        <span class="count">{count}</span>
       {/if}
     </button>
   </div>
@@ -161,7 +207,7 @@
     <div class="notes-popup-wrap">
       <div class="popup glass" role="dialog" aria-label="re.marks">
         <header>
-          <h3>re<span class="brand-dot">.</span>marks{notes.length > 0 ? ` (${notes.length})` : ''}</h3>
+          <h3>re<span class="brand-dot">.</span>marks{count > 0 ? ` (${count})` : ''}</h3>
           <div class="review-actions">
             <button onclick={exportReview} title="Write every annotation to a review file beside the document">
               Export
@@ -171,15 +217,15 @@
             </button>
           </div>
         </header>
-        {#if notes.length === 0}
+        {#if count === 0}
           <p class="empty-state">
             No re.marks yet. Pick the re.mark tool (or press <kbd>3</kbd>),
             then click somewhere in the text.
           </p>
         {:else}
           <ul>
-            {#each notes as n (n.note.id)}
-              <li class:resolved={n.note.status === 'resolved'}>
+            {#each rows as n (n.note.id)}
+              <li class:resolved={n.note.status === 'resolved'} class:reply={n.reply}>
                 <button class="note-row" onclick={() => jumpTo(n.range)}>
                   <span class="dot" aria-hidden="true"></span>
                   <div class="text">
@@ -191,6 +237,14 @@
                     {/if}
                   </div>
                 </button>
+                {#if !n.reply}
+                  <button
+                    class="reply"
+                    aria-label="Reply to this re.mark"
+                    title="Reply"
+                    onclick={() => startReply(n.note.id)}
+                  >↩</button>
+                {/if}
                 <button
                   class="status"
                   aria-label={n.note.status === 'resolved' ? 'Reopen this re.mark' : 'Mark this re.mark resolved'}
@@ -198,6 +252,15 @@
                   onclick={() => toggleStatus(n.note)}
                 >{n.note.status === 'resolved' ? '↺' : '✓'}</button>
               </li>
+              {#if replyingTo === n.note.id}
+                <li class="reply-box">
+                  <textarea bind:value={replyText} placeholder="Reply…" rows="2" aria-label="Reply"></textarea>
+                  <div class="reply-actions">
+                    <button onclick={() => (replyingTo = null)}>Cancel</button>
+                    <button class="primary" onclick={() => sendReply(n.note)}>Reply</button>
+                  </div>
+                </li>
+              {/if}
             {/each}
           </ul>
         {/if}
@@ -443,6 +506,72 @@
     border: 1px solid var(--fg-2);
     box-shadow: none;
   }
+  /* A reply sits under what it answers, marked by a line on the left. */
+  li.reply {
+    padding-left: 16px;
+    border-left: 1px solid var(--glass-border);
+    margin-left: 13px;
+  }
+  li.reply .dot {
+    background: var(--fg-2);
+    box-shadow: none;
+  }
+  .reply {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-top: 2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-2);
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .reply:hover {
+    background: var(--accent-soft);
+    color: var(--fg-0);
+  }
+  .reply-box {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 10px 8px 33px;
+  }
+  .reply-box textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-0);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .reply-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .reply-actions button {
+    border: 1px solid var(--glass-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-1);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    padding: 3px 10px;
+    cursor: pointer;
+  }
+  .reply-actions .primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
   .status {
     flex: none;
     width: 26px;

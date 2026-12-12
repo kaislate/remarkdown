@@ -36,6 +36,57 @@ async fn on_blocking_thread<T: Send + 'static>(
         .map_err(|e| CommandError::Io(e.to_string()))
 }
 
+// A pasted picture is written beside the document, like one picked with the
+// Image button, so the markdown keeps a relative link. Only pictures, and
+// not unbounded ones.
+const IMAGE_EXTS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+const IMAGE_LIMIT: usize = 32 * 1024 * 1024;
+
+/// Saves a picture pasted into the editor next to the document and returns
+/// its path. `data` is base64 (the clipboard gives bytes; JSON gives text).
+#[tauri::command]
+pub async fn save_pasted_image(doc_path: String, name: String, data: String) -> Result<String, CommandError> {
+    on_blocking_thread(move || save_pasted_image_blocking(doc_path, name, data)).await?
+}
+
+fn save_pasted_image_blocking(doc_path: String, name: String, data: String) -> Result<String, CommandError> {
+    use base64::Engine;
+    let md = document_path(&doc_path)?;
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !IMAGE_EXTS.contains(&ext.as_str()) {
+        return Err(CommandError::Io("only pictures can be pasted in (png, jpg, gif, webp, svg, bmp, avif)".into()));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|e| CommandError::Io(format!("the picture did not arrive whole: {e}")))?;
+    if bytes.is_empty() {
+        return Err(CommandError::Io("the picture is empty".into()));
+    }
+    if bytes.len() > IMAGE_LIMIT {
+        return Err(CommandError::Io("the picture is too large (over 32 MB)".into()));
+    }
+    let dir = md
+        .parent()
+        .ok_or_else(|| CommandError::Io("the document has no folder".into()))?;
+    // A name that is safe on every platform, and not taken.
+    let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or("pasted-image");
+    let stem: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ') { c } else { '-' })
+        .take(60)
+        .collect();
+    let stem = if stem.trim().is_empty() { "pasted-image".to_string() } else { stem.trim().to_string() };
+    let mut at = dir.join(format!("{stem}.{ext}"));
+    for i in 1..1000 {
+        if !at.exists() {
+            break;
+        }
+        at = dir.join(format!("{stem}-{i}.{ext}"));
+    }
+    remarkdown::sidecar::atomic_write_user_file(&at, &bytes)?;
+    Ok(at.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -671,6 +722,48 @@ mod tests {
 
         let result = backup_corrupt_sidecar_blocking(md.to_string_lossy().into_owned()).unwrap();
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn a_pasted_picture_is_saved_beside_the_document() {
+        use base64::Engine;
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("notes.md");
+        fs::write(&md, b"# n\n").unwrap();
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nhi");
+        let saved = save_pasted_image_blocking(
+            md.to_string_lossy().into_owned(),
+            "pasted image.png".into(),
+            png.clone(),
+        )
+        .unwrap();
+        let saved_path = std::path::Path::new(&saved);
+        assert_eq!(saved_path.parent().unwrap(), dir.path());
+        assert_eq!(saved_path.file_name().unwrap(), "pasted image.png");
+        assert_eq!(fs::read(&saved).unwrap(), b"\x89PNG\r\n\x1a\nhi");
+        // The same name again gets a new one; nothing is overwritten.
+        let again = save_pasted_image_blocking(md.to_string_lossy().into_owned(), "pasted image.png".into(), png).unwrap();
+        assert_ne!(again, saved);
+        assert!(again.ends_with("pasted image-1.png"));
+    }
+
+    #[test]
+    fn only_pictures_of_a_sane_size_are_pasted() {
+        use base64::Engine;
+        let dir = tempdir().unwrap();
+        let md = dir.path().join("notes.md");
+        fs::write(&md, b"# n\n").unwrap();
+        let p = md.to_string_lossy().into_owned();
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        assert!(matches!(save_pasted_image_blocking(p.clone(), "evil.exe".into(), b64(b"MZ")), Err(CommandError::Io(_))));
+        assert!(matches!(save_pasted_image_blocking(p.clone(), "a.png".into(), "not base64!!".into()), Err(CommandError::Io(_))));
+        assert!(matches!(save_pasted_image_blocking(p.clone(), "a.png".into(), b64(b"")), Err(CommandError::Io(_))));
+        let huge = vec![0u8; IMAGE_LIMIT + 1];
+        assert!(matches!(save_pasted_image_blocking(p.clone(), "a.png".into(), b64(&huge)), Err(CommandError::Io(_))));
+        // Not a document: nothing is written beside it.
+        let other = dir.path().join("notes.txt");
+        fs::write(&other, b"x").unwrap();
+        assert!(save_pasted_image_blocking(other.to_string_lossy().into_owned(), "a.png".into(), b64(b"x")).is_err());
     }
 
     #[test]
