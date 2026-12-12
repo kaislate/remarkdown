@@ -15,6 +15,9 @@
   import { editorSchema } from '../lib/editor/schema';
   import EditorToolbar from './EditorToolbar.svelte';
   import { serializeDocToMarkdown } from '../lib/editor/serializer';
+  import { parseMarkdownToDoc } from '../lib/editor/parser';
+  import { Slice } from 'prosemirror-model';
+  import { editorInsert } from '../stores/editor-insert';
   import EditorBubbleMenu from './EditorBubbleMenu.svelte';
   import TableActionsMenu from './TableActionsMenu.svelte';
   import { tableActionsKey } from '../lib/editor/table-actions-plugin';
@@ -42,6 +45,7 @@
 
   let parentEl = $state<HTMLDivElement | null>(null);
   let view: EditorView | null = null;
+  let unsubInsert: (() => void) | null = null;
 
   // Bubble-menu state — recomputed on every selection change. linkHref
   // is the href of any link mark active across the whole selection;
@@ -390,6 +394,19 @@
     }, session?.editorState ?? undefined, (src) => resolveImageSrc(src, docDir(), toAssetUrl));
     updateBlockStyle();
     currentEditorRoot.set(view.dom);
+    // A template from the command palette: parsed as Markdown and put in at
+    // the cursor (plain text if it can't be parsed).
+    unsubInsert = editorInsert.subscribe((text) => {
+      const v = view;
+      if (!text || !v) return;
+      editorInsert.set(null);
+      try {
+        v.dispatch(v.state.tr.replaceSelection(new Slice(parseMarkdownToDoc(text).content, 0, 0)).scrollIntoView());
+      } catch {
+        v.dispatch(v.state.tr.insertText(text, v.state.selection.from));
+      }
+      v.focus();
+    });
     parentEl.addEventListener('mouseup', onSelectionMaybeChanged);
     parentEl.addEventListener('keyup', onSelectionMaybeChanged);
     parentEl.addEventListener('paste', onPaste);
@@ -412,6 +429,7 @@
 
   onDestroy(() => {
     offBeforeSwitch();
+    unsubInsert?.();
     if (parentEl) {
       parentEl.removeEventListener('mouseup', onSelectionMaybeChanged);
       parentEl.removeEventListener('keyup', onSelectionMaybeChanged);

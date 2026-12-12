@@ -52,6 +52,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import './styles/palette.css';
   import { refreshVault } from './stores/vault';
+  import { loadSnippets } from './stores/snippets';
   import { goToOpen } from './stores/go-to';
   import NotesPanel from './components/NotesPanel.svelte';
   import WelcomeDismiss from './components/WelcomeDismiss.svelte';
@@ -488,6 +489,8 @@
     void idleMoment().then(() => loadEditor()).catch(() => { /* edit mode tries again */ });
     // The vault's file list, once nothing else needs the disk.
     void idleMoment().then(() => refreshVault()).catch(() => { /* none open */ });
+    // The user's own CSS, over the app's.
+    void idleMoment().then(() => loadSnippets()).catch(() => { /* none */ });
     if (restoring) {
       void loadRestoredTabsInBackground(idleMoment).then(() => startupMark('all-tabs-restored'));
     }

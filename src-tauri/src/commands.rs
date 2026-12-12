@@ -53,6 +53,116 @@ pub struct VaultFile {
     /// From the vault root, with forward slashes.
     pub rel: String,
     pub name: String,
+    /// Front matter `aliases` (or `alias`): other names `[[…]]` can use.
+    pub aliases: Vec<String>,
+}
+
+// The aliases a document declares in its front matter. Deliberately small: a
+// line `aliases:` then `- one` items, an inline `[a, b]`, or one value.
+fn aliases_of(text: &str) -> Vec<String> {
+    const LIMIT: usize = 20;
+    let unquote = |s: &str| {
+        s.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string()
+    };
+    let mut out = Vec::new();
+    let mut lines = text.lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return out;
+    }
+    let mut in_list = false;
+    for line in lines {
+        if line.trim_end() == "---" || out.len() >= LIMIT {
+            break;
+        }
+        let trimmed = line.trim();
+        if in_list {
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                let a = unquote(item);
+                if !a.is_empty() {
+                    out.push(a);
+                }
+                continue;
+            }
+            // A non-item line ends the list (indented comments aside).
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            in_list = false;
+        }
+        let rest = trimmed
+            .strip_prefix("aliases:")
+            .or_else(|| trimmed.strip_prefix("alias:"));
+        let Some(rest) = rest else { continue };
+        let rest = rest.trim();
+        if rest.is_empty() {
+            in_list = true;
+        } else if rest.starts_with('[') {
+            for part in rest.trim_matches(|c| c == '[' || c == ']').split(',') {
+                let a = unquote(part);
+                if !a.is_empty() && out.len() < LIMIT {
+                    out.push(a);
+                }
+            }
+        } else {
+            let a = unquote(rest);
+            if !a.is_empty() {
+                out.push(a);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Serialize)]
+pub struct CssSnippet {
+    pub name: String,
+    pub css: String,
+}
+
+const SNIPPET_LIMIT: usize = 20;
+const SNIPPET_BYTES: u64 = 256 * 1024;
+
+fn snippets_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| CommandError::Io(format!("no app_data_dir: {e}")))?
+        .join("snippets");
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// The user's own CSS, from every .css file in the snippets folder (loaded
+/// over the app's styles by the page).
+#[tauri::command]
+pub async fn load_css_snippets(app: tauri::AppHandle) -> Result<Vec<CssSnippet>, CommandError> {
+    on_blocking_thread(move || -> Result<Vec<CssSnippet>, CommandError> {
+        let dir = snippets_dir(&app)?;
+        let mut files: Vec<PathBuf> = fs::read_dir(&dir)?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")))
+            .collect();
+        files.sort();
+        let mut out = Vec::new();
+        for path in files.into_iter().take(SNIPPET_LIMIT) {
+            let Ok(bytes) = read_capped(&path, SNIPPET_BYTES) else { continue };
+            let Ok(css) = String::from_utf8(bytes) else { continue };
+            out.push(CssSnippet {
+                name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                css,
+            });
+        }
+        Ok(out)
+    })
+    .await?
+}
+
+/// Where snippets go (created if needed), for the Settings row to show.
+#[tauri::command]
+pub async fn css_snippets_dir(app: tauri::AppHandle) -> Result<String, CommandError> {
+    on_blocking_thread(move || Ok(snippets_dir(&app)?.to_string_lossy().into_owned())).await?
 }
 
 #[tauri::command]
@@ -245,6 +355,12 @@ pub async fn list_markdown_files(root: String) -> Result<Vec<VaultFile>, Command
             .map(|path| VaultFile {
                 rel: rel_to(&root, &path),
                 name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+                // The front matter is at the top: its first few KB say all.
+                aliases: read_prefix(&path, 4096)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                    .map(|text| aliases_of(&text))
+                    .unwrap_or_default(),
                 path: path.to_string_lossy().into_owned(),
             })
             .collect())
@@ -1147,6 +1263,21 @@ mod tests {
         // A sidecar whose document is gone is not searched.
         fs::remove_file(dir.path().join("sub/b.md")).unwrap();
         assert_eq!(search_annotations_blocking(dir.path(), "caching").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn aliases_come_from_the_front_matter() {
+        assert_eq!(
+            aliases_of("---\ntitle: x\naliases:\n  - One\n  - 'Two words'\n---\nbody"),
+            ["One", "Two words"]
+        );
+        assert_eq!(aliases_of("---\nalias: [A, B]\n---\n"), ["A", "B"]);
+        assert_eq!(aliases_of("---\naliases: Solo\n---\n"), ["Solo"]);
+        // No front matter, or the key outside it: none.
+        assert!(aliases_of("# no front matter\naliases: x").is_empty());
+        assert!(aliases_of("---\ntitle: x\n---\naliases: not-in-matter").is_empty());
+        // A blank line inside the list doesn't end it; the next key does.
+        assert_eq!(aliases_of("---\naliases:\n  - A\n\n  - B\ntitle: x\n---\n"), ["A", "B"]);
     }
 
     #[test]

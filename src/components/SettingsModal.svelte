@@ -8,7 +8,8 @@
   import { activeModal, closeModal, openModal } from '../stores/modals';
   import { settings, resetSettings } from '../stores/settings';
   import { addToast } from '../stores/toasts';
-  import { defaultAppStatus, downloadCli, makeDefaultApp, type DefaultAppStatus } from '../lib/tauri-api';
+  import { cssSnippetsDir, defaultAppStatus, downloadCli, makeDefaultApp, type DefaultAppStatus } from '../lib/tauri-api';
+  import { loadSnippets } from '../stores/snippets';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { OPTIONS, SECTIONS, searchOptions, type OptionDef, type SectionId } from '../lib/settings-catalog';
   import OptionCard from './settings/OptionCard.svelte';
@@ -26,7 +27,20 @@
     } catch {
       // outside Tauri
     }
+    try {
+      snippetsDir = await cssSnippetsDir();
+    } catch {
+      snippetsDir = null;
+    }
   });
+
+  // The user's own CSS (stores/snippets.ts): read again on request.
+  let snippetsDir = $state<string | null>(null);
+
+  async function reloadSnippets() {
+    await loadSnippets();
+    addToast({ kind: 'info', message: 'Custom CSS reloaded.' });
+  }
 
   // Default-app status. Re-checked when the window opens and whenever the
   // app regains focus — the user finishes the job in Windows' own UI and
@@ -209,6 +223,21 @@
                   {:else}
                     <button class="action" onclick={getCli} disabled={cliBusy}>{cliBusy ? 'Downloading…' : 'Download'}</button>
                   {/if}
+                </div>
+                <div class="about-row">
+                  <div>
+                    <div class="about-title">Custom CSS</div>
+                    <p class="about-desc">
+                      Every .css file in the snippets folder is loaded over the app's own styles.
+                      {#if snippetsDir}<span class="cli-path">{snippetsDir}</span>{/if}
+                    </p>
+                  </div>
+                  <div class="about-actions">
+                    <button class="action" onclick={reloadSnippets}>Reload</button>
+                    {#if snippetsDir}
+                      <button class="action subtle" onclick={() => snippetsDir && copyText(snippetsDir, 'Path')}>Copy path</button>
+                    {/if}
+                  </div>
                 </div>
                 <div class="about-row">
                   <div>

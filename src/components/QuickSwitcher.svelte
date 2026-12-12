@@ -16,7 +16,8 @@
 
   const results = $derived.by((): VaultFile[] =>
     $vaultFiles
-      .map((file) => ({ file, match: fuzzy(query, file.rel) }))
+      // Aliases count as names too: [[My Alias]] finds the note.
+      .map((file) => ({ file, match: fuzzy(query, `${file.rel} ${file.aliases.join(' ')}`) }))
       .filter((x) => x.match !== null)
       .sort((a, b) => b.match!.score - a.match!.score || a.file.rel.localeCompare(b.file.rel))
       .slice(0, 60)

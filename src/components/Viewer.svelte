@@ -34,6 +34,7 @@
   import { openExternal } from '../lib/tauri-api';
   import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
   import { allowRemoteImages, remoteAllowed } from '../stores/remote-images';
+  import { resolveVaultAlias } from '../stores/vault';
 
   // No cross-fade under reduced motion, nor on the E-ink reader theme
   // (no animation at all there).
@@ -275,11 +276,13 @@
         // which may be the app's. A footnote by its id, a heading by name.
         goToFragment(root, action.id);
       } else if (action.kind === 'open') {
+        // A wiki link to an alias names the note that declares it.
+        const target = resolveVaultAlias(action.path);
         // Its #section, if any, is where the opened page lands.
         const places = action.fragment
-          ? new Map([[action.path, { kind: 'fragment' as const, text: action.fragment }]])
+          ? new Map([[target, { kind: 'fragment' as const, text: action.fragment }]])
           : undefined;
-        void openPaths([action.path], { places });
+        void openPaths([target], { places });
       } else if (action.kind === 'external') {
         openExternal(action.url).catch((err) => {
           addToast({ kind: 'error', message: `Could not open the link: ${String(err)}` });

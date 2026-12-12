@@ -10,7 +10,11 @@
   import { toggleEditMode } from '../stores/edit-mode';
   import { toggleTabsShown } from '../lib/tab-visibility';
   import { openViaDialog } from '../lib/open-files';
-  import { chooseVault, refreshVault, switcherOpen, vaultSearchOpen, vaultRoot } from '../stores/vault';
+  import { chooseVault, openDailyNote, refreshVault, switcherOpen, vaultFiles, vaultSearchOpen, vaultRoot } from '../stores/vault';
+  import { editorInsert } from '../stores/editor-insert';
+  import { editMode } from '../stores/edit-mode';
+  import { addToast } from '../stores/toasts';
+  import { readDocument } from '../lib/tauri-api';
   import { formatShortcut } from '../lib/shortcuts';
   import { fuzzy } from '../lib/fuzzy';
   import { get } from 'svelte/store';
@@ -38,18 +42,47 @@
     { id: 'zoom-reset', label: 'Reset the zoom', hint: formatShortcut('Ctrl+0'), run: () => resetZoom() },
     { id: 'vault-open', label: 'Open a folder as the vault…', run: () => void chooseVault() },
     { id: 'vault-refresh', label: 'Refresh the vault', run: () => void refreshVault() },
+    { id: 'daily', label: "Today's note", run: () => void openDailyNote() },
     { id: 'settings', label: 'Settings', run: () => openModal({ kind: 'settings' }) },
     { id: 'whats-new', label: "What's new", run: () => openModal({ kind: 'whats-new' }) },
     { id: 'update', label: 'Check for updates', run: () => openModal({ kind: 'check-update' }) },
   ];
+
+  // A template is a note under a `templates` folder: its Markdown is inserted
+  // at the editor's cursor.
+  async function insertTemplate(path: string): Promise<void> {
+    if (!get(editMode)) {
+      addToast({ kind: 'warning', message: 'Open a document in edit mode to insert a template.' });
+      return;
+    }
+    try {
+      editorInsert.set((await readDocument(path)).markdown);
+    } catch (e) {
+      addToast({ kind: 'error', message: `Could not read the template: ${String(e)}` });
+    }
+  }
+
+  const templates = $derived(
+    $vaultFiles.filter((f) => /(^|[\\/])templates?[\\/]/i.test(f.rel)),
+  );
 
   let open = $state(false);
   let query = $state('');
   let index = $state(0);
   let input = $state<HTMLInputElement | null>(null);
 
+  const all = $derived<Command[]>([
+    ...commands,
+    ...templates.map((f) => ({
+      id: `template:${f.path}`,
+      label: `Insert template: ${f.name}`,
+      hint: f.rel,
+      run: () => void insertTemplate(f.path),
+    })),
+  ]);
+
   const results = $derived.by((): Command[] =>
-    commands
+    all
       .map((c) => ({ c, match: fuzzy(query, c.label) }))
       .filter((x) => x.match !== null)
       .sort((a, b) => b.match!.score - a.match!.score)

@@ -28,6 +28,22 @@ export interface VaultFile {
   path: string;
   rel: string;
   name: string;
+  // Front matter aliases: other names [[…]] links may use.
+  aliases: string[];
+}
+
+export interface CssSnippet {
+  name: string;
+  css: string;
+}
+
+// The user's own CSS from the snippets folder, and where that folder is.
+export async function loadCssSnippets(): Promise<CssSnippet[]> {
+  return await invoke<CssSnippet[]>('load_css_snippets');
+}
+
+export async function cssSnippetsDir(): Promise<string> {
+  return await invoke<string>('css_snippets_dir');
 }
 
 export interface VaultMatch {
