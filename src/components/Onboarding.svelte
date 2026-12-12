@@ -17,6 +17,7 @@
   import { OPTIONS } from '../lib/settings-catalog';
   import OptionCard from './settings/OptionCard.svelte';
   import ReaderStylePreview from './settings/ReaderStylePreview.svelte';
+  import { focusTrap } from '../lib/focus-trap';
   import { READER_THEMES, READER_THEME_LABELS, type ReaderTheme } from '../lib/reader-themes';
 
   const isOpen = $derived($activeModal?.kind === 'onboarding');
@@ -136,7 +137,7 @@
 
 {#if isOpen}
   <div class="scrim" role="presentation">
-    <div class="onboarding" role="dialog" aria-modal="true" aria-labelledby="onb-title">
+    <div class="onboarding" role="dialog" use:focusTrap aria-modal="true" aria-labelledby="onb-title">
       {#if step === 'pick'}
         <h2 id="onb-title">How do you want to use remarkdown?</h2>
         <p class="sub">Pick a starting point. You can change any of this later in Settings.</p>

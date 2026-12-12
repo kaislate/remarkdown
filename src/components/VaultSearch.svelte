@@ -1,22 +1,32 @@
 <script lang="ts">
   // Searching the vault (Ctrl+Shift+F): every line that matches, one entry
   // each, and the vault's tags when nothing is typed (click one to search
-  // it). `path:` narrows the results to files whose path contains it.
+  // it). `path:` narrows the results to files whose path contains it, and
+  // `ann:` searches the annotations (the marked text and the notes) instead
+  // of the documents' text.
   import { get } from 'svelte/store';
   import { vaultFiles, vaultRoot, vaultSearchOpen, vaultTagList, chooseVault, switcherOpen } from '../stores/vault';
   import { activeModal } from '../stores/modals';
   import { findOpen } from '../stores/find';
-  import { searchVault, type VaultMatch } from '../lib/tauri-api';
+  import { searchAnnotations, searchVault, type AnnotationMatch, type VaultMatch } from '../lib/tauri-api';
   import { openPaths } from '../lib/open-files';
 
   let query = $state('');
   let results = $state<VaultMatch[]>([]);
+  let annResults = $state<AnnotationMatch[]>([]);
   let index = $state(0);
   let input = $state<HTMLInputElement | null>(null);
   let seq = 0;
 
   const pathFilter = $derived(/(?:^|\s)path:(\S+)/i.exec(query)?.[1]?.toLowerCase() ?? '');
-  const text = $derived(query.replace(/(?:^|\s)path:\S+/gi, ' ').trim());
+  // "ann:" first: the rest is the query (path: still applies to the results).
+  const annMode = $derived(/^\s*ann:/i.test(query));
+  const text = $derived(
+    query
+      .replace(/^\s*ann:/i, '')
+      .replace(/(?:^|\s)path:\S+/gi, ' ')
+      .trim(),
+  );
   // A path: with nothing else lists the files it names (from the vault's
   // already-loaded list) rather than searching for an empty text.
   const shown = $derived.by((): VaultMatch[] => {
@@ -27,36 +37,53 @@
       .slice(0, 200)
       .map((f) => ({ path: f.path, rel: f.rel, line: 1, text: '' }));
   });
+  const annShown = $derived(
+    pathFilter ? annResults.filter((a) => a.rel.toLowerCase().includes(pathFilter)) : annResults,
+  );
+  const count = $derived(annMode ? annShown.length : shown.length);
 
   $effect(() => {
     if (!$vaultSearchOpen) return;
     query = '';
     results = [];
+    annResults = [];
     index = 0;
     void Promise.resolve().then(() => input?.focus());
   });
 
   // Debounced: the search reads every file of the vault (the backend stops
-  // an older one when a newer arrives).
+  // an older text search when a newer arrives).
   $effect(() => {
     const root = $vaultRoot;
     const wanted = text;
-    const inPath = pathFilter;
+    const annotations = annMode;
     if (!$vaultSearchOpen) return;
     if (!root || !wanted) {
       results = [];
+      annResults = [];
       return;
     }
     const mine = ++seq;
     const timer = setTimeout(async () => {
       try {
-        const found = await searchVault(root, wanted, inPath || undefined);
-        if (mine === seq) {
-          results = found;
-          index = 0;
+        if (annotations) {
+          const found = await searchAnnotations(root, wanted);
+          if (mine === seq) {
+            annResults = found;
+            index = 0;
+          }
+        } else {
+          const found = await searchVault(root, wanted, pathFilter || undefined);
+          if (mine === seq) {
+            results = found;
+            index = 0;
+          }
         }
       } catch {
-        if (mine === seq) results = [];
+        if (mine === seq) {
+          results = [];
+          annResults = [];
+        }
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -66,12 +93,12 @@
   let listEl = $state<HTMLUListElement | null>(null);
   $effect(() => {
     void index;
-    void shown;
+    void count;
     listEl?.querySelector('li.on')?.scrollIntoView?.({ block: 'nearest' });
   });
 
   $effect(() => {
-    if (index >= shown.length) index = Math.max(0, shown.length - 1);
+    if (index >= count) index = Math.max(0, count - 1);
   });
 
   function close(): void {
@@ -83,6 +110,12 @@
     void openPaths([m.path], { places: new Map([[m.path, { kind: 'lines', start: m.line, end: m.line }]]) });
   }
 
+  function openAnnotation(a: AnnotationMatch): void {
+    close();
+    const line = a.lines?.[0] ?? 1;
+    void openPaths([a.document], { places: new Map([[a.document, { kind: 'lines', start: line, end: a.lines?.[1] ?? line }]]) });
+  }
+
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === 'Tab') {
       // The overlay is the whole focus: Tab doesn't wander into the page.
@@ -92,14 +125,19 @@
       close();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      index = shown.length ? (index + 1) % shown.length : 0;
+      index = count ? (index + 1) % count : 0;
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      index = shown.length ? (index - 1 + shown.length) % shown.length : 0;
+      index = count ? (index - 1 + count) % count : 0;
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const hit = shown[index];
-      if (hit) open(hit);
+      if (annMode) {
+        const hit = annShown[index];
+        if (hit) openAnnotation(hit);
+      } else {
+        const hit = shown[index];
+        if (hit) open(hit);
+      }
     }
   }
 
@@ -126,18 +164,34 @@
         bind:this={input}
         bind:value={query}
         onkeydown={onkeydown}
-        placeholder="Search every note… (path: narrows to a folder)"
+        placeholder="Search every note… (ann: notes, path: a folder)"
         aria-label="Search every note"
         spellcheck="false"
       />
-      {#if !text}
+      {#if annMode}
+        {#if annShown.length === 0}
+          <div class="empty">{text ? `No annotation matches “${text}”.` : 'Type a word to look for in your notes and marks.'}</div>
+        {:else}
+          <ul bind:this={listEl}>
+            {#each annShown as a, i (a.id)}
+              <li class:on={i === index}>
+                <button onclick={() => openAnnotation(a)} onmouseenter={() => (index = i)}>
+                  <span class="name">{a.body || a.text || '(empty)'}</span>
+                  <span class="detail">{a.kind} · {a.rel}{a.lines ? `:${a.lines[0]}` : ''}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+          <div class="hint">{count} {count === 1 ? 'annotation' : 'annotations'} · Enter opens · Esc closes</div>
+        {/if}
+      {:else if !text}
         {#if $vaultTagList.length}
           <div class="tags">
             {#each $vaultTagList as t (t.tag)}
               <button onclick={() => (query = `#${t.tag}`)}>#{t.tag}<span class="n">{t.count}</span></button>
             {/each}
           </div>
-          <div class="hint">Type to search · click a tag to search it</div>
+          <div class="hint">Type to search · click a tag to search it · ann: searches your notes</div>
         {:else}
           <div class="empty">Type something to search {$vaultRoot ?? 'the vault'}.</div>
         {/if}

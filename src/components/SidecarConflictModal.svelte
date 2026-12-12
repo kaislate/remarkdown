@@ -6,6 +6,7 @@
   import { activeModal, closeModal } from '../stores/modals';
   import { sessions } from '../stores/sessions';
   import { resolveSidecarConflict, type SidecarChoice } from '../lib/save';
+  import { focusTrap } from '../lib/focus-trap';
 
   const session = $derived.by(() => {
     const m = $activeModal;
@@ -43,7 +44,7 @@
   <div class="scrim" role="presentation">
     <div
       class="confirm-panel glass"
-      role="alertdialog"
+      role="alertdialog" use:focusTrap
       aria-modal="true"
       aria-labelledby="sidecar-conflict-title"
       aria-describedby="sidecar-conflict-desc"

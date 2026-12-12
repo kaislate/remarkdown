@@ -12,6 +12,7 @@
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { OPTIONS, SECTIONS, searchOptions, type OptionDef, type SectionId } from '../lib/settings-catalog';
   import OptionCard from './settings/OptionCard.svelte';
+  import { focusTrap } from '../lib/focus-trap';
 
   let section = $state<SectionId>('appearance');
   let query = $state('');
@@ -131,7 +132,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="settings-window glass"
-      role="dialog"
+      role="dialog" use:focusTrap
       aria-modal="true"
       aria-label="Settings"
       tabindex="-1"
