@@ -63,8 +63,12 @@
 .md-rendered table {
   border-collapse: collapse;
   margin: 1em 0;
-  /* A wide table scrolls inside itself rather than running off the page
-     (the page never scrolls sideways). Its inner layout stays a table. */
+}
+/* The reader's page never scrolls sideways: a table wider than the column
+   scrolls inside itself. Its inner layout stays a table. Only the reader
+   (not the editor, whose table menu and resize handle need the real box,
+   nor the minimap clone, whose height must match the page's). */
+.viewer.md-rendered table {
   display: block;
   max-width: 100%;
   overflow-x: auto;

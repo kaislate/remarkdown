@@ -9,7 +9,7 @@
 
 import { get } from 'svelte/store';
 import { activeSession, createSession, sessionPath, sessions, type DocSession } from './sessions';
-import { activateSession, ensureSessionLoaded, restoringTab, shownTab, switchesSettled } from './tabs';
+import { activateSession, ensureSessionLoaded, restoringTab, samePath, shownTab, switchesSettled } from './tabs';
 import { settings } from './settings';
 import { checkSavedTabs, loadSessionJson, saveSessionJson, windowLabel, type SavedTabCheck } from '../lib/tauri-api';
 import { reportOpenError } from './doc';
@@ -52,7 +52,11 @@ export function parseSession(raw: string | null): SavedSession | null {
   const colors: Record<string, string> = {};
   if (p.colors && typeof p.colors === 'object') {
     for (const [path, color] of Object.entries(p.colors as Record<string, unknown>)) {
-      if (typeof color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(color)) colors[path] = color;
+      // Only a real CSS hex colour (3, 6 or 8 digits): the value goes into a
+      // style attribute.
+      if (typeof color === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)) {
+        colors[path] = color;
+      }
     }
   }
   // Only when there are some: an older file (or none) reads as it always did.
@@ -110,8 +114,9 @@ async function restoreSavedTabsNow(): Promise<void> {
     }
     const session = createSession();
     session.lazyPath = saved.tabs[i];
-    // Colours come back with the tabs, by path.
-    session.color = saved.colors?.[saved.tabs[i]] ?? null;
+    // Colours come back with the tabs, by path (however it was spelled).
+    const color = Object.entries(saved.colors ?? {}).find(([p]) => samePath(p, saved.tabs[i]))?.[1];
+    session.color = color ?? null;
     if (i === saved.active) activeAt = restored.length;
     restored.push(session);
   }

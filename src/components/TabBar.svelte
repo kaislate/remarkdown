@@ -36,6 +36,8 @@
   import { showInFolder, copyPath } from '../lib/file-actions';
   import { openDocumentWindow } from '../lib/tauri-api';
   import { addToast } from '../stores/toasts';
+  import { savesSettled } from '../lib/edit-save';
+  import { hasSaveFailed } from '../lib/save';
   import { settings, updateSettings } from '../stores/settings';
   import { activeModal } from '../stores/modals';
   import { readerMode } from '../stores/reader-mode';
@@ -221,10 +223,16 @@
   let dragId = $state<string | null>(null);
   let dropAt = $state<{ id: string; after: boolean } | null>(null);
   let droppedInBar = false;
+  // The pointer left the window during the drag (engines differ on what the
+  // dragend coordinates say), and Esc cancels rather than detaches.
+  let dragOutside = false;
+  let dragCancelled = false;
 
   function onDragStart(e: DragEvent, item: TabItem) {
     dragId = item.session.id;
     droppedInBar = false;
+    dragOutside = false;
+    dragCancelled = false;
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', item.path);
@@ -232,7 +240,12 @@
   }
 
   function onDragOver(e: DragEvent, item: TabItem) {
-    if (!dragId || dragId === item.session.id) return;
+    if (!dragId) return;
+    if (dragId === item.session.id) {
+      // Over itself: no place to drop.
+      dropAt = null;
+      return;
+    }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -245,34 +258,61 @@
   function onDrop(e: DragEvent) {
     e.preventDefault();
     droppedInBar = true;
-    if (dragId && dropAt) moveSession(dragId, dropAt.id, dropAt.after);
+    if (dragId && dropAt && dropAt.id !== dragId) moveSession(dragId, dropAt.id, dropAt.after);
     dragId = null;
     dropAt = null;
   }
 
   function onDragEnd(e: DragEvent) {
     const id = dragId;
-    // Dropped outside the window: the pointer is past its bounds (a drop
-    // with no target at all reports 0,0).
+    const dropped = droppedInBar;
+    const cancelled = dragCancelled;
+    // Dropped outside the window. WebKit may keep the last in-window
+    // coordinates, so leaving the window is tracked as it happens; Chromium
+    // zeroes them, so those count too.
     const outside =
+      dragOutside ||
       e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
     dragId = null;
     dropAt = null;
-    if (id && !droppedInBar && outside) void detachTab(id);
+    if (id && !dropped && !cancelled && outside) void detachTab(id);
+  }
+
+  function onWindowDragLeave(e: DragEvent) {
+    if (dragId && e.relatedTarget === null) dragOutside = true;
+  }
+
+  function onWindowDragOver() {
+    if (dragId) dragOutside = false;
+  }
+
+  function onWindowDragKeydown(e: KeyboardEvent) {
+    if (dragId && e.key === 'Escape') dragCancelled = true;
   }
 
   // Opens the tab in a window of its own and closes it here. Its pending work
-  // is written first: the new window reads the file from disk.
+  // is written first: the new window reads the file from disk. A tab with a
+  // failed save or a conflict is not moved (its text exists only here).
+  const detaching = new Set<string>();
   async function detachTab(id: string) {
+    if (detaching.has(id)) return;
     const session = get(sessions).find((s) => s.id === id);
     const path = session ? sessionPath(session) : null;
     if (!session || !path || session.closed) return;
+    detaching.add(id);
     try {
+      await savesSettled(session);
       if (session === get(activeSession)) await runBeforeSwitch();
+      if (session.editConflict || session.sidecarConflict || hasSaveFailed(session)) {
+        addToast({ kind: 'warning', message: 'This tab has changes that are not saved yet: settle them first.' });
+        return;
+      }
       await openDocumentWindow(path);
       await closeSession(id);
     } catch (e) {
       addToast({ kind: 'error', message: `Could not open it in a new window: ${String(e)}` });
+    } finally {
+      detaching.delete(id);
     }
   }
 
@@ -416,7 +456,11 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window
+  onkeydown={(e) => { onWindowKeydown(e); onWindowDragKeydown(e); }}
+  ondragleave={onWindowDragLeave}
+  ondragover={onWindowDragOver}
+/>
 
 {#snippet closeButton(item: TabItem)}
   <button
@@ -542,7 +586,7 @@
           >
             <span
               class="tab-initial"
-              class:colored={item.session.color !== null}
+              class:colored={!!item.session.color}
               style:--tab-color={item.session.color ?? 'transparent'}
               aria-hidden="true">{initial(name)}</span>
             <span class="label">{name}</span>
@@ -750,8 +794,9 @@
     background: var(--accent);
     z-index: 2;
   }
-  .tab.drop-before::after { left: -1px; }
-  .tab.drop-after::after { right: -1px; }
+  /* Inside the tab's own box: .tab clips what sticks out. */
+  .tab.drop-before::after { left: 0; }
+  .tab.drop-after::after { right: 0; }
   /* The sidebar's drop line is horizontal. */
   .side-tab.drop-before::after,
   .side-tab.drop-after::after {
@@ -768,6 +813,11 @@
   .tab-initial.colored {
     border-color: var(--tab-color);
     color: var(--tab-color);
+  }
+  /* The active row's accent is over it otherwise. */
+  .side-tab.active .tab-initial.colored {
+    color: var(--tab-color);
+    box-shadow: inset 0 0 0 1px var(--tab-color);
   }
 
   .close {

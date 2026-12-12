@@ -12,7 +12,7 @@
 // Per tab: each tab remembers whether it was in reader mode. Proxy onto the
 // active session's store; see sessions.ts.
 import { get } from 'svelte/store';
-import { activeProxy, activeSession } from './sessions';
+import { activeProxy, activeSession, sessionPath } from './sessions';
 import { editMode } from './edit-mode';
 import { settings } from './settings';
 import { activeModal } from './modals';
@@ -125,7 +125,9 @@ export function installReaderMode(): () => void {
   const unsubSwitch = activeSession.subscribe((s) => {
     if (s.id === lastActive) return;
     lastActive = s.id;
-    if (get(settings).readerOnTabSwitch && !get(s.editMode) && !get(s.readerMode)) {
+    // Only a tab with a document: closing the last one makes an empty
+    // session, and that is not somewhere to start reading.
+    if (sessionPath(s) !== null && get(settings).readerOnTabSwitch && !get(s.editMode) && !get(s.readerMode)) {
       s.readerMode.set(true);
     }
   });

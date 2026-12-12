@@ -77,7 +77,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
       if (current && !samePath(current.path, path) && !(await leaveEditingFor(active, path))) continue;
       // Before the load, so the load doesn't restore the reading position.
       if (place) active.pendingPlace = place;
-      if (await loadIntoSession(active, path)) {
+      if (await loadIntoSession(active, path, { autoReader: true })) {
         // Unless the page already went there while the file was loading.
         if (place && active.pendingPlace) requestPlace(active, active.pendingPlace);
         opened += 1;
@@ -105,7 +105,7 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
     // tab flash, then insert it (after the previous one from this batch).
     const session = createSession();
     if (place) session.pendingPlace = place;
-    if (await loadIntoSession(session, path)) {
+    if (await loadIntoSession(session, path, { autoReader: true })) {
       if (place && session.pendingPlace) requestPlace(session, session.pendingPlace);
       addSession(session, lastAdded ?? active);
       lastAdded = session;
