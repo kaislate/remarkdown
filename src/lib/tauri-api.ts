@@ -22,6 +22,47 @@ export async function openFileDialog(): Promise<string | null> {
   return result;
 }
 
+// ── Vault: a folder of Markdown (commands.rs) ─────────────────────────────
+
+export interface VaultFile {
+  path: string;
+  rel: string;
+  name: string;
+}
+
+export interface VaultMatch {
+  path: string;
+  rel: string;
+  line: number;
+  text: string;
+}
+
+export interface VaultTag {
+  tag: string;
+  count: number;
+}
+
+// A folder, chosen by the user in the system dialog.
+export async function openFolderDialog(): Promise<string | null> {
+  return await invoke<string | null>('open_folder_dialog');
+}
+
+// Every Markdown document below it (hidden folders and links are skipped).
+export async function listMarkdownFiles(root: string): Promise<VaultFile[]> {
+  return await invoke<VaultFile[]>('list_markdown_files', { root });
+}
+
+// Case-insensitive text search, one entry per matching line. `path` keeps
+// only files whose vault path contains it (applied before the result cap).
+export async function searchVault(root: string, query: string, path?: string): Promise<VaultMatch[]> {
+  return await invoke<VaultMatch[]>('search_vault', { root, query, path: path ?? null });
+}
+
+// #tags across the vault, most used first.
+export async function vaultTags(root: string): Promise<VaultTag[]> {
+  return await invoke<VaultTag[]>('vault_tags', { root });
+}
+
 // A picture for the editor's Image button; starts in the document's folder.
 export async function openImageDialog(startDir?: string): Promise<string | null> {
   return await invoke<string | null>('open_image_dialog', { startDir: startDir ?? null });

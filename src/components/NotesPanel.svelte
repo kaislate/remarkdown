@@ -8,7 +8,9 @@
   import { settings } from '../stores/settings';
   import { contextFor as buildContext } from '../lib/note-context';
   import type { Note } from '../lib/schema';
-  import { checkPathsExist, openFileDialog, readDocument, writeDocument } from '../lib/tauri-api';
+  import { checkPathsExist, openFileDialog, readDocument, searchVault, writeDocument } from '../lib/tauri-api';
+  import { vaultRoot } from '../stores/vault';
+  import { openPaths } from '../lib/open-files';
   import { buildReviewMarkdown, mergeReview, parseReviewMarkdown, reviewPathFor } from '../lib/review-export';
   import { withinLoadLimits } from '../lib/sidecar';
   import { addToast } from '../stores/toasts';
@@ -78,6 +80,54 @@
     } as Note);
     replyingTo = null;
     replyText = '';
+  }
+
+  // Backlinks: other notes of the vault that link here with [[this note]].
+  // Looked for when the panel opens (it reads every file, so not before).
+  interface Backlink {
+    path: string;
+    rel: string;
+    line: number;
+    text: string;
+  }
+  let backlinks = $state<Backlink[]>([]);
+  let backlinksBusy = $state(false);
+
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  async function loadBacklinks(): Promise<void> {
+    const d = $doc;
+    const root = $vaultRoot;
+    if (!d || !root) {
+      backlinks = [];
+      return;
+    }
+    const name = (d.path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '');
+    if (!name) return;
+    const wanted = d.path;
+    backlinksBusy = true;
+    try {
+      const hits = await searchVault(root, `[[${name}`);
+      // Another document was shown meanwhile: these are not its links.
+      if (get(doc)?.path !== wanted) return;
+      // A substring search over-matches ([[Notes]] for [[Note]]): the line
+      // must really name this note (optionally with a folder, a label or a
+      // section).
+      const re = new RegExp(`\\[\\[(?:[^\\]\\n]*[\\\\/])?${escapeRe(name)}(?:\\]\\]|\\||#)`, 'i');
+      backlinks = hits
+        .filter((h) => h.path !== d.path && re.test(h.text))
+        .slice(0, 30)
+        .map(({ path, rel, line, text }) => ({ path, rel, line, text }));
+    } catch {
+      backlinks = [];
+    } finally {
+      backlinksBusy = false;
+    }
+  }
+
+  function openBacklink(b: Backlink): void {
+    open = false;
+    void openPaths([b.path], { places: new Map([[b.path, { kind: 'lines', start: b.line, end: b.line }]]) });
   }
 
   function jumpTo(range: Range) {
@@ -194,7 +244,10 @@
         : `Open re.marks panel (${count} ${count === 1 ? 'note' : 'notes'})`}
       aria-expanded={open}
       title={`re.marks (${count})`}
-      onclick={() => (open = !open)}
+      onclick={() => {
+        open = !open;
+        if (open) void loadBacklinks();
+      }}
     >
       <span class="wordmark">re<span class="brand-dot">.</span>marks</span>
       {#if count > 0}
@@ -264,6 +317,30 @@
             {/each}
           </ul>
         {/if}
+        <section class="linked">
+          <h4>Linked from</h4>
+          {#if !$vaultRoot}
+            <p class="empty-state">Open a folder as the vault (Ctrl+P → “Open a folder as the vault”) to see links here.</p>
+          {:else if backlinksBusy}
+            <p class="empty-state">Looking through the vault…</p>
+          {:else if backlinks.length === 0}
+            <p class="empty-state">No other note links to this one.</p>
+          {:else}
+            <ul>
+              {#each backlinks as b (b.path + ':' + b.line)}
+                <li>
+                  <button class="note-row" onclick={() => openBacklink(b)}>
+                    <span class="dot back" aria-hidden="true"></span>
+                    <div class="text">
+                      <div class="quote">{b.rel}:{b.line}</div>
+                      <div class="body">{excerpt(b.text, 90)}</div>
+                    </div>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
       </div>
     </div>
   {/if}
@@ -506,6 +583,29 @@
     border: 1px solid var(--fg-2);
     box-shadow: none;
   }
+  /* Other notes of the vault that link here. */
+  .linked {
+    border-top: 1px solid var(--glass-border);
+    padding-top: 4px;
+  }
+  .linked h4 {
+    margin: 4px 8px 2px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+  }
+  .linked ul {
+    max-height: 150px;
+    overflow-y: auto;
+  }
+  .dot.back {
+    background: var(--fg-2);
+    box-shadow: none;
+  }
+
   /* A reply sits under what it answers, marked by a line on the left. */
   li.reply {
     padding-left: 16px;

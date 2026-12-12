@@ -47,6 +47,11 @@
   import TocButton from './components/TocButton.svelte';
   import GoToBox from './components/GoToBox.svelte';
   import FindBar from './components/FindBar.svelte';
+  import QuickSwitcher from './components/QuickSwitcher.svelte';
+  import VaultSearch from './components/VaultSearch.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import './styles/palette.css';
+  import { refreshVault } from './stores/vault';
   import { goToOpen } from './stores/go-to';
   import NotesPanel from './components/NotesPanel.svelte';
   import WelcomeDismiss from './components/WelcomeDismiss.svelte';
@@ -481,6 +486,8 @@
     // The editor's code, fetched once the page is idle so the first press
     // of Edit doesn't wait for it.
     void idleMoment().then(() => loadEditor()).catch(() => { /* edit mode tries again */ });
+    // The vault's file list, once nothing else needs the disk.
+    void idleMoment().then(() => refreshVault()).catch(() => { /* none open */ });
     if (restoring) {
       void loadRestoredTabsInBackground(idleMoment).then(() => startupMark('all-tabs-restored'));
     }
@@ -552,6 +559,9 @@
 <TocButton />
 <GoToBox />
 <FindBar />
+<QuickSwitcher />
+<VaultSearch />
+<CommandPalette />
 <InkLayer />
 <AppContextMenu />
 <NotesPanel />

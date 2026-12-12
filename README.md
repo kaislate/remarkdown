@@ -99,6 +99,7 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
   - **Obsidian-style callouts** (`> [!note]`, foldable `[!tip]-`).
   - Task lists, GFM tables, footnotes and pictures.
   - **Document details** (front matter), folded away.
+- **A folder of notes as a vault** (Command palette → *Open a folder as the vault*): the **quick switcher** (`Ctrl+O`), **search across every note** (`Ctrl+Shift+F`, with `path:` filters and a tag list), and **backlinks** - who links here with `[[this note]]` - in the re.marks panel.
 - **Reading progress** remembered per file, **zoom** (`Ctrl +` / `Ctrl -` / `Ctrl 0`), dark or light UI, and a faint file-name watermark down the left margin.
 - **File watcher:** edit the file in another program and remarkdown reloads within about a second, keeping annotations anchored.
 
@@ -195,7 +196,10 @@ A colour strip appears above the tools while Highlight or Draw is active. Right-
 | `Ctrl+E` | Edit the document / done editing |
 | `Esc` | Close what's open; leave reader mode |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (annotations outside the editor, text inside it) |
-| `Ctrl+O` | Open a file |
+| `Ctrl+O` | Quick switcher (a note of the vault) |
+| `Ctrl+P` | Command palette |
+| `Ctrl+Shift+F` | Search the vault |
+| `Ctrl+F` | Find in the document |
 | `Ctrl+G` | Go to a line or a heading |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Ctrl+W` | Close the tab |
