@@ -18,6 +18,7 @@ import {
   findSessionByPath,
   closeOtherSessions,
   closeSessionsAfter,
+  moveSession,
 } from '../../src/stores/tabs';
 import { reattachTarget } from '../../src/stores/reattach';
 import { activeModal, openModal, closeModal } from '../../src/stores/modals';
@@ -30,6 +31,22 @@ function withDoc(path: string): DocSession {
 
 describe('tabs', () => {
   beforeEach(() => vi.mocked(reloadSession).mockClear());
+
+  it('moveSession puts a tab before or after another, keeping the rest in order', () => {
+    const a = withDoc('/a.md');
+    const b = withDoc('/b.md');
+    const c = withDoc('/c.md');
+    sessions.set([a, b, c]);
+    moveSession(c.id, a.id, false);
+    expect(get(sessions).map((s) => s.id)).toEqual([c.id, a.id, b.id]);
+    moveSession(c.id, b.id, true);
+    expect(get(sessions).map((s) => s.id)).toEqual([a.id, b.id, c.id]);
+    // Dropping on itself, or on a tab that is gone, changes nothing.
+    const before = get(sessions);
+    moveSession(a.id, a.id, true);
+    moveSession(a.id, 'nope', false);
+    expect(get(sessions)).toBe(before);
+  });
 
   it('samePath ignores slash style and letter case', () => {
     expect(samePath('C:\\Docs\\A.md', 'c:/docs/a.md')).toBe(true);

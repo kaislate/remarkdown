@@ -104,6 +104,21 @@ export function ensureSessionLoaded(session: DocSession): Promise<boolean> {
 
 // New tabs open right after the active one, like a browser. Pass `after`
 // to keep a batch (several files opened at once) in its original order.
+// Drag-reorder in the tab bar: `id` goes before or after `targetId`.
+export function moveSession(id: string, targetId: string, after: boolean): void {
+  if (id === targetId) return;
+  sessions.update((list) => {
+    const from = list.findIndex((s) => s.id === id);
+    if (from < 0) return list;
+    const next = [...list];
+    const [moved] = next.splice(from, 1);
+    const at = next.findIndex((s) => s.id === targetId);
+    if (at < 0) return list;
+    next.splice(after ? at + 1 : at, 0, moved);
+    return next;
+  });
+}
+
 export function addSession(session: DocSession, after: DocSession = get(activeSession)): void {
   sessions.update((list) => {
     const i = list.indexOf(after);

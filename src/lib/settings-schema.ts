@@ -46,6 +46,12 @@ export const SettingsSchema = z.object({
   hideSingleTab: z.boolean(),
   // "Always open documents in reader mode" (the key predates the rename).
   openInFocusMode: z.boolean(),
+  // Also enter reader mode when switching to another tab (otherwise each
+  // tab keeps the mode it was in).
+  readerOnTabSwitch: z.boolean(),
+  // Keep the tab bar on screen while reading (quiet until pointed at),
+  // instead of hiding every bit of chrome.
+  readerTabs: z.boolean(),
   // Open documents straight into edit mode (the "Writer" starting layout).
   openInEditMode: z.boolean(),
   // Retired: an old reader-mode minimap option (see readerMinimap). Kept so
@@ -138,6 +144,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showTabs: true,
   hideSingleTab: false,
   openInFocusMode: false,
+  readerOnTabSwitch: false,
+  readerTabs: false,
   openInEditMode: false,
   minimapPopoutInFocusMode: false,
   readerTheme: 'default',

@@ -41,6 +41,31 @@ describe('reader mode body state', () => {
     expect(document.body.classList.contains('reader-mode')).toBe(false);
   });
 
+  it('enters reader mode on a tab switch only when the setting asks', () => {
+    const a = createSession();
+    const b = createSession();
+    const c = createSession();
+    sessions.set([a, b, c]);
+    activeSession.set(a); // settles the subscription on a
+    activeSession.set(b);
+    expect(get(b.readerMode)).toBe(false);
+    updateSettings({ readerOnTabSwitch: true });
+    activeSession.set(c);
+    expect(get(c.readerMode)).toBe(true);
+    // A tab that is editing is left alone.
+    const d = createSession();
+    sessions.update((l) => [...l, d]);
+    d.editMode.set(true);
+    activeSession.set(d);
+    expect(get(d.readerMode)).toBe(false);
+  });
+
+  it('keeps the tabs on the page when the setting asks', () => {
+    expect(document.body.classList.contains('reader-tabs')).toBe(false);
+    updateSettings({ readerTabs: true });
+    expect(document.body.classList.contains('reader-tabs')).toBe(true);
+  });
+
   it('carries the reader theme on body and follows the setting', () => {
     expect(document.body.dataset.readerTheme).toBe('default');
     updateSettings({ readerTheme: 'sepia' });

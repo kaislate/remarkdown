@@ -40,6 +40,33 @@ body.reader-mode .overlay[aria-label='Welcome tutorial'] {
   display: none !important;
 }
 
+/* "Show the tabs while reading": the bar stays, quiet until pointed at, so a
+   document can be changed without leaving the page. The sidebar overlays the
+   page (reader mode keeps the page full width), sliding open on hover. */
+body.reader-mode.reader-tabs .tabbar {
+  display: flex !important;
+  opacity: 0.3;
+  transition: opacity 0.18s ease;
+}
+body.reader-mode.reader-tabs .tabbar:hover,
+body.reader-mode.reader-tabs .tabbar:focus-within {
+  opacity: 1;
+}
+body.reader-mode.reader-tabs .tab-sidebar {
+  display: flex !important;
+  opacity: 0.35;
+  transition: opacity 0.18s ease;
+}
+body.reader-mode.reader-tabs .tab-sidebar.pinned {
+  /* Reading keeps the page: the sidebar only opens over it while pointed at. */
+  width: 52px;
+}
+body.reader-mode.reader-tabs .tab-sidebar:hover,
+body.reader-mode.reader-tabs .tab-sidebar:focus-within {
+  opacity: 1;
+  width: 200px;
+}
+
 /* The minimap, if shown: quieter than usual and in the theme's own
    colours; its arrow still tucks it away and brings it back. Nothing below
    it in reader mode, so it runs the height of the window. */

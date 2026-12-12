@@ -222,8 +222,11 @@ export async function loadIntoSession(
     : null;
 
   // Reader mode and edit mode never go together; "ready to edit" wins.
+  // Only the tab being shown: a document read in the background (a reopened
+  // tab) must not come up in reader mode when it is later switched to -
+  // "enter reader mode when switching tabs" decides that, in reader-mode.ts.
   const s = get(settings);
-  if (isNewDocOpen && s.openInFocusMode && !readyToEdit) {
+  if (isNewDocOpen && s.openInFocusMode && !readyToEdit && session === get(activeSession)) {
     session.readerMode.set(true);
   }
   // "Open documents ready to edit": the tab opens in edit mode but keeps

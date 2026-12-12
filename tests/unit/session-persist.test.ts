@@ -67,6 +67,13 @@ describe('session.json format', () => {
     expect(parseSession(serializeSession(['/a.md', '/b.md'], 1))).toEqual({ tabs: ['/a.md', '/b.md'], active: 1 });
   });
 
+  it('round-trips tab colours, and drops ones that are not colours', () => {
+    const raw = serializeSession(['/a.md', '/b.md'], 0, { '/a.md': '#ffd25a', '/b.md': '#8b7fff' });
+    expect(parseSession(raw)).toEqual({ tabs: ['/a.md', '/b.md'], active: 0, colors: { '/a.md': '#ffd25a', '/b.md': '#8b7fff' } });
+    const bad = JSON.stringify({ schemaVersion: 1, tabs: ['/a.md'], active: 0, colors: { '/a.md': 'javascript:alert(1)' } });
+    expect(parseSession(bad)).toEqual({ tabs: ['/a.md'], active: 0 });
+  });
+
   it('rejects garbage, wrong versions and wrong shapes', () => {
     expect(parseSession(null)).toBeNull();
     expect(parseSession('{bad')).toBeNull();
