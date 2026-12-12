@@ -33,7 +33,7 @@
   import { openPaths } from '../lib/open-files';
   import { openExternal, readDocument, toAssetUrl } from '../lib/tauri-api';
   import { render } from '../lib/MarkdownRenderer';
-  import { joinPath } from '../lib/image-paths';
+  import { joinPath, resolveImageSrc } from '../lib/image-paths';
   import { applyPendingPlace, goToFragment, placeRequests } from '../lib/place';
   import { allowRemoteImages, remoteAllowed } from '../stores/remote-images';
   import { resolveVaultAlias } from '../stores/vault';
@@ -63,6 +63,9 @@
     }
     let blocked = 0;
     for (const img of article.querySelectorAll<HTMLImageElement>('img[data-remote-src]')) {
+      // An embedded note's pictures are its own: showing this document's
+      // doesn't load them (that would be consent for another document).
+      if (img.closest('.note-embed')) continue;
       if (allowed) {
         if (!img.getAttribute('src')) img.src = img.dataset.remoteSrc ?? '';
       } else if (!img.getAttribute('src')) {
@@ -134,11 +137,56 @@
   // block ids - it is not part of this document and must not answer for it.
   const PICTURE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
   const NOTE = /\.(md|markdown|mkd|mdown|mkdn|mdwn)$/i;
+  // More than this in one document is not a document any more.
+  const MAX_EMBEDS = 20;
+  // One read and one render per note, however many places embed it; kept
+  // for the document that is shown, cleared when another is.
+  const embedCache = new Map<string, Promise<{ html: string; big: boolean }>>();
+  let embedCacheFor = '';
 
-  async function fillEmbed(el: HTMLElement, target: string, dir: string, ownPath: string): Promise<void> {
+  function embedHtml(path: string): Promise<{ html: string; big: boolean }> {
+    let load = embedCache.get(path);
+    if (!load) {
+      load = readDocument(path)
+        .then(async (r) => {
+          // Too long to show inside another note: a way there instead.
+          if (r.bytes > 1024 * 1024) return { html: '', big: true };
+          const inner = await render(r.markdown, { baseDir: r.dir, toAssetUrl, blockRemoteImages: true });
+          const holder = document.createElement('div');
+          holder.innerHTML = inner.html;
+          // Not part of this document: no ids or block ids of its own (they
+          // would answer for it), no embeds inside embeds (a cycle ends), and
+          // no diagrams (they are drawn late, by id, over the whole page).
+          for (const n of holder.querySelectorAll('[id]')) n.removeAttribute('id');
+          for (const n of holder.querySelectorAll('[data-block-id], [data-src]')) {
+            n.removeAttribute('data-block-id');
+            n.removeAttribute('data-src');
+          }
+          for (const n of holder.querySelectorAll('[data-embed]')) n.remove();
+          for (const n of holder.querySelectorAll('.mermaid-block')) {
+            const pre = document.createElement('pre');
+            pre.textContent = n.getAttribute('data-mermaid') ?? '';
+            n.replaceWith(pre);
+          }
+          return { html: holder.innerHTML, big: false };
+        });
+      // A failure isn't kept: asking again may work.
+      load.catch(() => embedCache.delete(path));
+      embedCache.set(path, load);
+    }
+    return load;
+  }
+
+  async function fillEmbed(el: HTMLElement, target: string, dir: string, ownPath: string, budget: { left: number }): Promise<void> {
     if (PICTURE.test(target)) {
+      // The same src policy as any picture in a document.
+      const src = resolveImageSrc(target, dir, toAssetUrl);
+      if (!src) {
+        el.textContent = `(${target} can’t be shown here)`;
+        return;
+      }
       const img = document.createElement('img');
-      img.src = toAssetUrl(joinPath(dir, target));
+      img.src = src;
       img.alt = target.split(/[\\/]/).pop() ?? target;
       img.loading = 'lazy';
       img.decoding = 'async';
@@ -150,29 +198,32 @@
       el.textContent = '(this note)';
       return;
     }
+    if (budget.left <= 0) {
+      el.textContent = '(too many embeds in one document)';
+      return;
+    }
+    budget.left -= 1;
+    // Filled once: a later pass (a settings change, a re-render) does not
+    // read it again.
+    el.removeAttribute('data-embed');
     el.classList.add('note-embed');
+    el.setAttribute('data-embed-root', '');
+    // Its own links are relative to the note it came from, not to this one.
+    el.setAttribute('data-embed-dir', dir);
     try {
-      const r = await readDocument(path);
-      if (r.bytes > 1024 * 1024) {
-        // Too long to show inside another note: a way there instead.
+      const { html, big } = await embedHtml(path);
+      // Another document was shown meanwhile: this node is gone.
+      if (!el.isConnected) return;
+      if (big) {
         const a = document.createElement('a');
-        a.href = target;
+        a.href = NOTE.test(target) ? target : `${target}.md`;
         a.textContent = target;
         el.replaceChildren(a);
         return;
       }
-      const inner = await render(r.markdown, { baseDir: r.dir, toAssetUrl, blockRemoteImages: true });
-      const holder = document.createElement('div');
-      holder.innerHTML = inner.html;
-      for (const n of holder.querySelectorAll('[id]')) n.removeAttribute('id');
-      for (const n of holder.querySelectorAll('[data-block-id], [data-src]')) {
-        n.removeAttribute('data-block-id');
-        n.removeAttribute('data-src');
-      }
-      for (const n of holder.querySelectorAll('[data-embed]')) n.remove();
-      el.replaceChildren(...holder.childNodes);
+      el.innerHTML = html;
     } catch {
-      el.textContent = `(${target} not found)`;
+      if (el.isConnected) el.textContent = `(${target} not found)`;
     }
   }
 
@@ -180,9 +231,14 @@
     const article = articleEl;
     const d = $doc;
     if (!article || !d) return;
+    if (embedCacheFor !== d.path) {
+      embedCache.clear();
+      embedCacheFor = d.path;
+    }
+    const budget = { left: MAX_EMBEDS };
     for (const el of article.querySelectorAll<HTMLElement>('[data-embed]')) {
       const target = el.dataset.embed ?? '';
-      if (target) void fillEmbed(el, target, d.dir, d.path);
+      if (target) void fillEmbed(el, target, d.dir, d.path, budget);
     }
   });
 
@@ -329,7 +385,9 @@
       // A diagram's own links (mermaid `click X href`) go nowhere.
       if (a.closest('.mermaid-block')) return;
       const href = a.getAttribute('href');
-      const action = linkAction(href, get(doc)?.dir);
+      // A link inside an embedded note is relative to that note's folder.
+      const base = a.closest('[data-embed-dir]')?.getAttribute('data-embed-dir') ?? get(doc)?.dir;
+      const action = linkAction(href, base);
       if (action.kind === 'scroll') {
         // Looked for in the article only (lib/place.ts): getElementById
         // would find the first element on the whole page with that id,

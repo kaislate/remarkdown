@@ -51,11 +51,16 @@ export function setPassTimeLimitForTests(ms: number | null): void {
 // length of the text, which is what it costs at most.
 const SEARCH_HEAD = 64;
 
+// An embedded note (Viewer.svelte) is another document's content: it is not
+// this document's text to mark, search or count.
+export const FOREIGN = '[data-embed-root]';
+
 function findContainingBlock(node: Node): HTMLElement | null {
   let n: Node | null = node;
   while (n && n !== document) {
     if (n.nodeType === Node.ELEMENT_NODE) {
       const el = n as HTMLElement;
+      if (el.hasAttribute?.('data-embed-root')) return null;
       if (el.dataset && el.dataset.blockId) return el;
     }
     n = n.parentNode;
@@ -68,11 +73,16 @@ function findContainingBlock(node: Node): HTMLElement | null {
 // styles, generated ids — changes on every render and isn't reading text,
 // so an anchor that included it could never be found again.
 function textWalker(scope: HTMLElement, skipDiagrams: boolean): TreeWalker {
-  if (!skipDiagrams) return document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  // Embeds (another document's content) are always left out; diagrams too
+  // when asked.
   return document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-      return (n as Element).classList.contains('mermaid-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      const el = n as Element;
+      if (el.hasAttribute?.('data-embed-root')) return NodeFilter.FILTER_REJECT;
+      return skipDiagrams && el.classList.contains('mermaid-block')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_SKIP;
     },
   });
 }
