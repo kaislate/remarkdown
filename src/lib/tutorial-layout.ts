@@ -68,11 +68,21 @@ export function placeTips(a: Anchors): { tips: Tip[]; bracket?: Bracket } {
     });
   }
 
+  // The minimap's bracket runs down the right edge: a label on the top edge
+  // stays clear of it (its width is only known later, so an upper bound).
+  const bracketX = a.minimap ? a.minimap.left - 30 : Infinity;
+  const LABEL_MAX = 220;
+  const clearFromBracket = (x: number, width: number, align: 'left' | 'center'): number => {
+    const half = align === 'center' ? width / 2 : 0;
+    const right = align === 'left' ? width : half;
+    return Math.max(align === 'center' ? 80 + half : 80, Math.min(x, bracketX - right - 12));
+  };
+
   // Tabs on top: from the end of the strip. In the sidebar: from below
   // its list, the label underneath.
   if (a.tabsTop) {
     const e = a.tabsTop.end;
-    tips.push({ id: 'tabs', point: { x: cx(e), y: e.bottom + 4 }, at: { x: cx(e) + 34, y: e.bottom + 44 }, alignX: 'left', alignY: 'top', nudge: 'down' });
+    tips.push({ id: 'tabs', point: { x: cx(e), y: e.bottom + 4 }, at: { x: clearFromBracket(cx(e) + 34, LABEL_MAX, 'left'), y: e.bottom + 44 }, alignX: 'left', alignY: 'top', nudge: 'down' });
   } else if (a.tabsLeft) {
     const l = a.tabsLeft.last;
     const x = a.tabsLeft.sidebar.left + 40;
@@ -87,7 +97,7 @@ export function placeTips(a: Anchors): { tips: Tip[]; bracket?: Bracket } {
   const right = onRight ? a.controls!.left : a.window.width;
   const left = a.tabsTop ? a.tabsTop.end.right : 0;
   const dragX = a.tabsTop ? (left + right) / 2 : a.window.width / 2;
-  tips.push({ id: 'drag', point: { x: dragX, y: 14 }, at: { x: dragX, y: 64 }, alignX: 'center', alignY: 'top', nudge: 'down' });
+  tips.push({ id: 'drag', point: { x: dragX, y: 14 }, at: { x: clearFromBracket(dragX, LABEL_MAX, 'center'), y: 64 }, alignX: 'center', alignY: 'top', nudge: 'down' });
 
   // Dropping a file: anywhere, so in the middle of the page, no arrow.
   tips.push({ id: 'drop', at: { x: cx(a.page), y: a.page.top + a.page.height * 0.42 }, alignX: 'center', alignY: 'middle', nudge: 'down' });
