@@ -327,7 +327,9 @@
     z-index: 80;
     backdrop-filter: blur(5px) saturate(0.85);
     -webkit-backdrop-filter: blur(5px) saturate(0.85);
-    background: rgba(11, 10, 18, 0.32);
+    /* Deep enough that the tips read at once, shallow enough that the
+       controls they point at are still there to see. */
+    background: rgba(11, 10, 18, 0.55);
   }
 
   /* Tip wrapper: pointer-events: auto so the bubble responds to hover.
