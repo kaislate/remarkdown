@@ -8,10 +8,13 @@ vi.mock('../../src/lib/tauri-api', () => ({
   saveSettingsJson: vi.fn(),
 }));
 
+import { tick } from 'svelte';
 import { doc } from '../../src/stores/doc';
 import { welcomeDocPath } from '../../src/stores/welcome';
 import { settings, resetSettings } from '../../src/stores/settings';
 import { resetTutorialState } from '../../src/stores/tutorial';
+import { glassMenuOpen } from '../../src/stores/ui';
+import { readerMode } from '../../src/stores/reader-mode';
 import WelcomeOverlay from '../../src/components/WelcomeOverlay.svelte';
 
 beforeEach(() => {
@@ -19,6 +22,8 @@ beforeEach(() => {
   welcomeDocPath.set(null);
   resetSettings();
   resetTutorialState();
+  glassMenuOpen.set(false);
+  readerMode.set(false);
   document.body.innerHTML = '';
 });
 
@@ -42,6 +47,31 @@ describe('WelcomeOverlay', () => {
   it('renders nothing when no document is open', () => {
     render(WelcomeOverlay);
     expect(document.querySelector('.overlay')).toBeNull();
+  });
+
+  it('steps aside while the menu is open, and says how to close it', async () => {
+    setWelcomeDocOpen();
+    render(WelcomeOverlay);
+    expect(document.querySelector('.overlay')).not.toBeNull();
+    glassMenuOpen.set(true);
+    await tick();
+    // The rest of the tour is gone, one note is left.
+    expect(document.querySelector('.overlay')).toBeNull();
+    expect(document.body.textContent).toContain('Click outside the menu');
+    glassMenuOpen.set(false);
+    await tick();
+    expect(document.querySelector('.overlay')).not.toBeNull();
+  });
+
+  it('in reading mode, says how to come back to editing', async () => {
+    setWelcomeDocOpen();
+    render(WelcomeOverlay);
+    readerMode.set(true);
+    await tick();
+    expect(document.body.textContent).toContain('back arrow');
+    readerMode.set(false);
+    await tick();
+    expect(document.body.textContent).not.toContain('back arrow');
   });
 
   it('renders nothing when a non-welcome document is open', () => {

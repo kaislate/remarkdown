@@ -4,11 +4,15 @@
   import { onDestroy, tick } from 'svelte';
   import {
     tutorialOverlayVisible,
+    tutorialSessionDismissed,
     dismissTutorialForSession,
     dismissTutorialForever,
   } from '../stores/tutorial';
   import { settings } from '../stores/settings';
-  import { minimapShown } from '../stores/ui';
+  import { glassMenuOpen, minimapShown } from '../stores/ui';
+  import { readerMode } from '../stores/reader-mode';
+  import { isWelcomeDocOpen } from '../stores/welcome';
+  import { inkSwapping } from '../lib/ink-transition';
   import FileArrowDown from 'phosphor-svelte/lib/FileArrowDown';
   import rough from 'roughjs';
   import type { Options } from 'roughjs/bin/core';
@@ -43,6 +47,15 @@
   function dismissForever() {
     dismissTutorialForever();
   }
+
+  // The tour is on (the same conditions stores/tutorial.ts uses, less the
+  // reading ones, which get their own message below).
+  const tourOn = $derived($isWelcomeDocOpen && !$settings.welcomeTutorialDismissed && !$tutorialSessionDismissed);
+  // In reader mode the tour hides (nothing but the page), so a note says
+  // how to come back.
+  const readerNote = $derived($readerMode && tourOn && !$inkSwapping);
+  // With the menu open the tour steps aside for a note on closing it.
+  const menuNote = $derived($glassMenuOpen && $tutorialOverlayVisible);
 
   // Toggle a body class while the tutorial is active so global CSS can
   // suppress text selection on the canvas behind the overlay. Without
@@ -226,7 +239,7 @@
   }
 </script>
 
-{#if $tutorialOverlayVisible}
+{#if $tutorialOverlayVisible && !menuNote}
   <!-- Backdrop is a sibling (NOT a child) of the overlay so the minimap
        (z:85) can stack above the backdrop (z:80) but below the overlay's
        tips (z:90). pointer-events:none keeps every chrome element
@@ -285,6 +298,20 @@
   </div>
 {/if}
 
+{#if menuNote}
+  <div class="aside-note" role="status">
+    <strong>Closing the menu</strong>
+    <span>Click outside the menu, or the menu button again, to close it and go on with the tour.</span>
+  </div>
+{/if}
+
+{#if readerNote}
+  <div class="aside-note" role="status">
+    <strong>Reading mode</strong>
+    <span>Press the back arrow at the top left (or Esc) to return to editing: the tour picks up where it was.</span>
+  </div>
+{/if}
+
 <style>
   /* Suppress text selection on the entire app while the tutorial overlay
      is active. Applied globally because the article content lives in
@@ -321,6 +348,35 @@
   @keyframes fadeIn {
     from { opacity: 0; }
     to   { opacity: 1; }
+  }
+
+  /* In place of the tour when something else has the screen (an open menu,
+     reader mode): one short note, above the menu's own dimming. */
+  .aside-note {
+    position: fixed;
+    top: 92px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 126;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: min(420px, calc(100vw - 40px));
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
+    background: var(--bg-1);
+    color: var(--fg-1);
+    font-family: var(--font-hand);
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+  }
+  .aside-note strong {
+    color: var(--fg-0);
+    font-weight: 600;
   }
 
   /* Backdrop blurs the canvas behind everything below z:80. The minimap

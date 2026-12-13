@@ -5,6 +5,7 @@
   import { derivePreReleaseLabel } from '../lib/prerelease';
   import { availableUpdate } from '../stores/updates';
   import { openPaths, openViaDialog } from '../lib/open-files';
+  import { glassMenuOpen } from '../stores/ui';
   import { recent, recentExistence, markMissing, removeFromRecent, clearAllRecent } from '../stores/recent';
   import { readingProgress } from '../stores/reading-progress';
   import { orphanedAnnots, annots } from '../stores/annots';
@@ -19,6 +20,11 @@
   import type { OpenMode } from '../lib/settings-schema';
 
   let open = $state(false);
+  // Read by the tutorial (stores/ui.ts).
+  $effect(() => {
+    glassMenuOpen.set(open);
+    return () => glassMenuOpen.set(false);
+  });
 
   // On Linux the wordmark is drawn in whatever sans-serif the desktop has
   // (Inter isn't bundled), and many (DejaVu Sans, Noto Sans, Cantarell)

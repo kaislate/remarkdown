@@ -14,6 +14,10 @@ function readBool(key: string, fallback: boolean): boolean {
 
 export const minimapShown = writable<boolean>(readBool(MINIMAP_KEY, true));
 
+// The hamburger menu is open (GlassMenu keeps it in step): the tutorial
+// steps aside while it is, and says how to close it.
+export const glassMenuOpen = writable<boolean>(false);
+
 if (typeof localStorage !== 'undefined') {
   minimapShown.subscribe((v) => {
     try {
