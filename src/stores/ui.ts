@@ -14,9 +14,12 @@ function readBool(key: string, fallback: boolean): boolean {
 
 export const minimapShown = writable<boolean>(readBool(MINIMAP_KEY, true));
 
-// The hamburger menu is open (GlassMenu keeps it in step): the tutorial
-// steps aside while it is, and says how to close it.
+// The hamburger menu, the contents popover and the re.marks panel are open
+// (their components keep these in step): the tutorial steps aside while one
+// is, and says how to close it.
 export const glassMenuOpen = writable<boolean>(false);
+export const tocOpen = writable<boolean>(false);
+export const notesOpen = writable<boolean>(false);
 
 if (typeof localStorage !== 'undefined') {
   minimapShown.subscribe((v) => {

@@ -22,7 +22,13 @@
     el: HTMLElement | null;
   }
 
+  import { tocOpen } from '../stores/ui';
   let open = $state(false);
+  // Read by the tutorial (stores/ui.ts).
+  $effect(() => {
+    tocOpen.set(open);
+    return () => tocOpen.set(false);
+  });
 
   // Extract headings from the article DOM. Recomputed when the doc
   // changes (via $doc dependency) or when the popover is opened

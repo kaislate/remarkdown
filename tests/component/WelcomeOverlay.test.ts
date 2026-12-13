@@ -13,7 +13,7 @@ import { doc } from '../../src/stores/doc';
 import { welcomeDocPath } from '../../src/stores/welcome';
 import { settings, resetSettings } from '../../src/stores/settings';
 import { resetTutorialState } from '../../src/stores/tutorial';
-import { glassMenuOpen } from '../../src/stores/ui';
+import { glassMenuOpen, notesOpen, tocOpen } from '../../src/stores/ui';
 import { readerMode } from '../../src/stores/reader-mode';
 import WelcomeOverlay from '../../src/components/WelcomeOverlay.svelte';
 
@@ -23,6 +23,8 @@ beforeEach(() => {
   resetSettings();
   resetTutorialState();
   glassMenuOpen.set(false);
+  tocOpen.set(false);
+  notesOpen.set(false);
   readerMode.set(false);
   document.body.innerHTML = '';
 });
@@ -61,6 +63,21 @@ describe('WelcomeOverlay', () => {
     glassMenuOpen.set(false);
     await tick();
     expect(document.querySelector('.overlay')).not.toBeNull();
+  });
+
+  it('steps aside for the contents and the re.marks panel too, naming them', async () => {
+    setWelcomeDocOpen();
+    render(WelcomeOverlay);
+    tocOpen.set(true);
+    await tick();
+    expect(document.body.textContent).toContain('Closing the contents');
+    expect(document.querySelector('.overlay')).toBeNull();
+    tocOpen.set(false);
+    await tick();
+    notesOpen.set(true);
+    await tick();
+    expect(document.body.textContent).toContain('Closing the re.marks panel');
+    notesOpen.set(false);
   });
 
   it('in reading mode, says how to come back to editing', async () => {

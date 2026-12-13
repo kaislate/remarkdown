@@ -9,7 +9,7 @@
     dismissTutorialForever,
   } from '../stores/tutorial';
   import { settings } from '../stores/settings';
-  import { glassMenuOpen, minimapShown } from '../stores/ui';
+  import { glassMenuOpen, minimapShown, notesOpen, tocOpen } from '../stores/ui';
   import { readerMode } from '../stores/reader-mode';
   import { isWelcomeDocOpen } from '../stores/welcome';
   import { inkSwapping } from '../lib/ink-transition';
@@ -54,8 +54,12 @@
   // In reader mode the tour hides (nothing but the page), so a note says
   // how to come back.
   const readerNote = $derived($readerMode && tourOn && !$inkSwapping);
-  // With the menu open the tour steps aside for a note on closing it.
-  const menuNote = $derived($glassMenuOpen && $tutorialOverlayVisible);
+  // With a menu, the contents or the re.marks panel open the tour steps
+  // aside for a note on closing it.
+  const openLayer = $derived(
+    $glassMenuOpen ? 'menu' : $tocOpen ? 'contents' : $notesOpen ? 're.marks panel' : '',
+  );
+  const menuNote = $derived(openLayer !== '' && $tutorialOverlayVisible);
 
   // Toggle a body class while the tutorial is active so global CSS can
   // suppress text selection on the canvas behind the overlay. Without
@@ -300,8 +304,8 @@
 
 {#if menuNote}
   <div class="aside-note" role="status">
-    <strong>Closing the menu</strong>
-    <span>Click outside the menu, or the menu button again, to close it and go on with the tour.</span>
+    <strong>Closing the {openLayer}</strong>
+    <span>Click outside the {openLayer}, or its button again, to close it and go on with the tour.</span>
   </div>
 {/if}
 

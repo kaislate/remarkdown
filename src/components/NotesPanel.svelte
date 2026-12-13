@@ -15,7 +15,13 @@
   import { withinLoadLimits } from '../lib/sidecar';
   import { addToast } from '../stores/toasts';
 
+  import { notesOpen } from '../stores/ui';
   let open = $state(false);
+  // Read by the tutorial (stores/ui.ts).
+  $effect(() => {
+    notesOpen.set(open);
+    return () => notesOpen.set(false);
+  });
 
   function contextFor(range: Range): string {
     return buildContext(range, $currentViewerRoot, {
