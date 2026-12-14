@@ -3,8 +3,8 @@
 //! Markdown files, and the headless CLI and MCP server built on them.
 //!
 //! The desktop app (the `remarkdown` binary, src/main.rs) and the console one
-//! (`remarkdown-cli`, src/bin/remarkdown-cli.rs) both use this. Nothing here
-//! may depend on Tauri, so the console binary never links the webview stack.
+//! (`remarkdown-cli`, crates/cli/src/main.rs) both use this. Nothing here may
+//! depend on Tauri, so the console binary never links the webview stack.
 
 pub mod cli;
 pub mod doc_paths;

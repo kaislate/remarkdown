@@ -411,6 +411,9 @@ remarkdown/
 │   └── e2e/                 # Playwright end-to-end tests + support/
 ├── CHANGELOG.md             # What changed in each release
 ├── RELEASING.md             # Release, signing and publishing
+├── ARCHITECTURE.md          # How it is put together (with diagrams)
+├── DEPENDENCIES.md          # What depends on what, inside and outside
+├── ONBOARDING.md            # Getting productive: concepts, recipes, gotchas
 └── README.md                # This file
 ```
 
