@@ -236,11 +236,9 @@ fn read_inline_dest(s: &str) -> (&str, &str) {
                 }
                 depth -= 1;
             }
-            c if c.is_whitespace() => {
-                if depth == 0 {
-                    end = i;
-                    break;
-                }
+            c if c.is_whitespace() && depth == 0 => {
+                end = i;
+                break;
             }
             _ => {}
         }
@@ -272,10 +270,8 @@ fn collect_targets(markdown: &str) -> Targets {
             .next()
             .unwrap_or("")
             .trim();
-        if !target.is_empty() {
-            if before == b'!' {
-                out.embeds.push(target.to_string());
-            }
+        if !target.is_empty() && before == b'!' {
+            out.embeds.push(target.to_string());
         }
         from = start + j + 2;
     }
@@ -411,14 +407,14 @@ fn lookup_note_by_name(name: &str, from: &Path, doc_dir: &Path, files: &[PathBuf
         let rel_lower = rel.to_ascii_lowercase();
         let fname = file.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let is_near = file.parent() == Some(same_dir);
-        if candidates.iter().any(|c| *c == rel_lower) {
+        if candidates.contains(&rel_lower) {
             if is_near {
                 near_rel.get_or_insert_with(|| file.clone());
             } else {
                 by_rel.get_or_insert_with(|| file.clone());
             }
         }
-        if candidates.iter().any(|c| *c == fname) {
+        if candidates.contains(&fname) {
             if is_near {
                 near_name.get_or_insert_with(|| file.clone());
             } else {
@@ -440,7 +436,7 @@ fn resolve_note_target(doc_dir: &Path, note: &Path, rel: &str) -> Option<PathBuf
 
 fn lookup_file_by_name(name: &str, doc_dir: &Path, files: &[PathBuf]) -> Option<PathBuf> {
     let lower = name.replace('\\', "/").to_ascii_lowercase();
-    let direct = join_inside(doc_dir, &name)?;
+    let direct = join_inside(doc_dir, name)?;
     if direct.is_file() {
         return Some(direct);
     }

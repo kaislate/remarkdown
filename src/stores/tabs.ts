@@ -18,6 +18,8 @@ import { askAboutConflict, savesSettled } from '../lib/edit-save';
 import { askAboutSidecarConflict } from '../lib/sidecar-conflict';
 import { activeModal, closeModal, openModal } from './modals';
 import { platform } from '../lib/platform';
+import { discardDraft } from '../lib/remd-api';
+import { addToast } from './toasts';
 
 type BeforeSwitchHook = (outgoing: DocSession) => void | Promise<void>;
 const beforeSwitchHooks = new Set<BeforeSwitchHook>();
@@ -357,6 +359,29 @@ export async function closeSession(id: string): Promise<void> {
   }
   // When the last tab closed, `sessions` is already [fresh]: a no-op.
   sessions.update((l) => l.filter((s) => s !== closing));
+  if (closing.isDraft) settleClosedDraft(closing);
+}
+
+// A New Document closed before Save As. Still empty: its file goes. With
+// something in it: the file stays in the drafts folder and the next launch
+// reopens it (doc-actions.ts recoverDrafts), unless the user discards it.
+function settleClosedDraft(closing: DocSession): void {
+  const doc = get(closing.doc);
+  if (!doc) return;
+  const path = doc.path;
+  const text = closing.editedMarkdown ?? doc.markdown;
+  const discard = () => void discardDraft(path).catch(() => {});
+  if (text.trim() === '') {
+    discard();
+    return;
+  }
+  const name = path.split(/[\\/]/).pop() ?? path;
+  addToast({
+    kind: 'info',
+    message: `${name} isn't saved yet. It will reopen the next time you start remarkdown.`,
+    action: { label: 'Discard it', onClick: discard },
+    persistent: true,
+  });
 }
 
 // Ctrl+Tab / Ctrl+Shift+Tab: one tab on from the one being switched to, if

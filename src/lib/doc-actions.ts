@@ -4,14 +4,19 @@
 // autosave there (never over one of the user's files) until Save As picks a
 // real path and moves the tab onto it. Save writes the edit-mode buffer
 // immediately and records a manual version in the document's history.
+//
+// A draft's file is removed once Save As has written it elsewhere, or when
+// its tab closes still empty (stores/tabs.ts). One closed with something in
+// it, or left open when the app quit or crashed, is reopened at the next
+// launch (recoverDrafts), so unsaved work is never silently lost.
 
 import { get } from 'svelte/store';
-import { activeSession, createSession, type DocSession } from '../stores/sessions';
+import { activeSession, createSession, sessions, type DocSession } from '../stores/sessions';
 import { addSession, activateSession, samePath } from '../stores/tabs';
 import { loadIntoSession } from '../stores/doc';
 import { askAboutConflict, saveEditedMarkdown, savesSettled } from './edit-save';
 import { loadEditor } from './editor-loader';
-import { newDraftPath, recordVersion, saveFileDialog } from './remd-api';
+import { discardDraft, listDrafts, newDraftPath, recordVersion, saveFileDialog } from './remd-api';
 import { writeDocument } from './tauri-api';
 import { recordRecent } from '../stores/recent';
 import { addToast } from '../stores/toasts';
@@ -41,16 +46,31 @@ export async function newDocument(): Promise<DocSession | null> {
     addToast({ kind: 'error', message: `Could not start a new document: ${describe(err)}` });
     return null;
   }
-  const active = get(activeSession);
-  const activeEmpty = get(active.doc) === null && active.lazyPath === null;
-  const session = activeEmpty ? active : createSession();
-  session.isDraft = true;
   try {
     await loadEditor();
   } catch {
     // Edit mode tries again if it couldn't be fetched.
   }
-  const ok = await loadIntoSession(session, draftPath, { force: true });
+  const session = await openDraft(draftPath, true);
+  if (!session) {
+    void discardDraft(draftPath).catch(() => {});
+    return null;
+  }
+  session.editMode.set(true);
+  return session;
+}
+
+function isEmptyTab(s: DocSession): boolean {
+  return get(s.doc) === null && s.lazyPath === null;
+}
+
+// Opens a draft file as a draft tab: in the empty start tab when there is
+// one, otherwise in a new tab (shown when `show`).
+async function openDraft(path: string, show: boolean): Promise<DocSession | null> {
+  const active = get(activeSession);
+  const session = isEmptyTab(active) ? active : createSession();
+  session.isDraft = true;
+  const ok = await loadIntoSession(session, path, { force: true });
   if (!ok) {
     session.isDraft = false;
     if (session !== active) session.closed = true;
@@ -58,10 +78,41 @@ export async function newDocument(): Promise<DocSession | null> {
   }
   if (session !== active) {
     addSession(session, active);
-    await activateSession(session.id);
+    if (show) await activateSession(session.id);
   }
-  session.editMode.set(true);
   return session;
+}
+
+// At launch: reopen the drafts a previous run left with something in them
+// (the app quit or crashed with a New Document unsaved, or its tab was
+// closed unsaved). Each comes back as a draft tab, so Save asks for a name.
+// Returns how many were reopened.
+export async function recoverDrafts(): Promise<number> {
+  let paths: string[];
+  try {
+    paths = await listDrafts();
+  } catch {
+    return 0;
+  }
+  const open = new Set(
+    get(sessions).map((s) => get(s.doc)?.path ?? s.lazyPath).filter((p): p is string => !!p),
+  );
+  let reopened = 0;
+  for (const path of paths) {
+    if ([...open].some((p) => samePath(p, path))) continue;
+    if (await openDraft(path, false)) reopened++;
+  }
+  if (reopened > 0) {
+    addToast({
+      kind: 'info',
+      message:
+        reopened === 1
+          ? "Reopened a document you hadn't saved yet. Use Save As to keep it."
+          : `Reopened ${reopened} documents you hadn't saved yet. Use Save As to keep them.`,
+      persistent: true,
+    });
+  }
+  return reopened;
 }
 
 // Save the tab's current edits to its file now. A draft has no chosen path
@@ -107,6 +158,7 @@ export async function saveDocumentAs(session: DocSession = get(activeSession)): 
   session.cancelPendingEdit?.();
   const markdown = session.editedMarkdown ?? current.markdown;
   const oldPath = current.path;
+  const wasDraft = session.isDraft;
   let dest: string | null;
   try {
     dest = await saveFileDialog(nameOf(oldPath) || 'Untitled.md', 'md', 'Markdown document', dirOf(oldPath) || null);
@@ -142,6 +194,8 @@ export async function saveDocumentAs(session: DocSession = get(activeSession)): 
     addToast({ kind: 'warning', message: `${nameOf(dest)} was saved, but could not be reloaded.` });
     return false;
   }
+  // The draft's work is in the chosen file now: nothing left to recover.
+  if (wasDraft) void discardDraft(oldPath).catch(() => {});
   addToast({ kind: 'info', message: `Saved as ${nameOf(dest)}.` });
   return true;
 }

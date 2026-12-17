@@ -1158,28 +1158,102 @@ pub async fn unpack_package(
 /// user's files; Save As writes the chosen file and moves the tab to it.
 #[tauri::command]
 pub async fn new_draft_path(app: tauri::AppHandle) -> Result<String, CommandError> {
+    let dir = drafts_dir(&app)?;
+    on_blocking_thread(move || new_draft_blocking(&dir)).await?
+}
+
+fn drafts_dir(app: &tauri::AppHandle) -> Result<PathBuf, CommandError> {
     use tauri::Manager;
-    let dir = app
+    Ok(app
         .path()
         .app_data_dir()
         .map_err(|e| CommandError::Io(format!("no app_data_dir: {e}")))?
-        .join("drafts");
-    on_blocking_thread(move || -> Result<String, CommandError> {
-        fs::create_dir_all(&dir)?;
-        for n in 1..=10_000 {
-            let name = if n == 1 { "Untitled.md".to_string() } else { format!("Untitled {n}.md") };
-            let path = dir.join(name);
-            // check_paths_exist-style refusal: no links or folders either.
-            match fs::symlink_metadata(&path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(path.to_string_lossy().into_owned());
-                }
-                _ => continue,
-            }
+        .join("drafts"))
+}
+
+/// Creates the draft file (empty) and returns its path. `create_new` makes
+/// taking a name atomic, and never opens an existing file, link or folder:
+/// the document opens straight away, and read_document refuses a missing one.
+fn new_draft_blocking(dir: &Path) -> Result<String, CommandError> {
+    fs::create_dir_all(dir)?;
+    for n in 1..=10_000 {
+        let name = if n == 1 { "Untitled.md".to_string() } else { format!("Untitled {n}.md") };
+        let path = dir.join(name);
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path.to_string_lossy().into_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
         }
-        Err(CommandError::Io("too many drafts in the drafts folder".into()))
-    })
-    .await?
+    }
+    Err(CommandError::Io("too many drafts in the drafts folder".into()))
+}
+
+/// The drafts a previous run left behind with something in them, newest
+/// first, so they can be reopened (a crash, or a draft closed unsaved).
+/// Empty ones are removed on the way: they hold nothing to recover.
+#[tauri::command]
+pub async fn list_drafts(app: tauri::AppHandle) -> Result<Vec<String>, CommandError> {
+    let dir = drafts_dir(&app)?;
+    on_blocking_thread(move || list_drafts_blocking(&dir)).await?
+}
+
+fn list_drafts_blocking(dir: &Path) -> Result<Vec<String>, CommandError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // Only plain .md files the app made: never a link or a folder.
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if !meta.file_type().is_file() || !is_document_path(&path) {
+            continue;
+        }
+        let blank = meta.len() == 0
+            || (meta.len() <= 4096
+                && fs::read(&path).map(|b| b.iter().all(u8::is_ascii_whitespace)).unwrap_or(false));
+        if blank && fs::symlink_metadata(sidecar_path_for(&path)).is_err() {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        found.push((modified, path));
+    }
+    found.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+    Ok(found.into_iter().map(|(_, p)| p.to_string_lossy().into_owned()).collect())
+}
+
+/// Removes a draft (and its annotations file) once it is no longer needed:
+/// saved under a name the user chose, or closed while still empty. Refuses
+/// anything that is not a plain .md file directly in the drafts folder, so
+/// this can never delete one of the user's own documents.
+#[tauri::command]
+pub async fn discard_draft(app: tauri::AppHandle, path: String) -> Result<(), CommandError> {
+    let dir = drafts_dir(&app)?;
+    on_blocking_thread(move || discard_draft_blocking(&dir, Path::new(&path))).await?
+}
+
+fn discard_draft_blocking(dir: &Path, path: &Path) -> Result<(), CommandError> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let inside = match (path.parent().map(fs::canonicalize), fs::canonicalize(dir)) {
+        (Some(Ok(parent)), Ok(dir)) => parent == dir,
+        _ => false,
+    };
+    if !inside || !meta.file_type().is_file() || !is_document_path(path) {
+        return Err(CommandError::Io(format!("{} is not a draft", path.display())));
+    }
+    fs::remove_file(path)?;
+    let sidecar = sidecar_path_for(path);
+    if fs::symlink_metadata(&sidecar).map(|m| m.file_type().is_file()).unwrap_or(false) {
+        let _ = fs::remove_file(sidecar);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -2062,5 +2136,78 @@ mod tests {
         let result = read_document_blocking(md.to_string_lossy().into_owned()).unwrap();
         assert_eq!(result.markdown, "# shared");
         assert_eq!(result.sidecar_raw.as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn a_new_draft_is_created_empty_and_takes_the_next_free_name() {
+        let dir = tempdir().unwrap();
+        let drafts = dir.path().join("drafts");
+        let a = new_draft_blocking(&drafts).unwrap();
+        let b = new_draft_blocking(&drafts).unwrap();
+        assert!(a.ends_with("Untitled.md"));
+        assert!(b.ends_with("Untitled 2.md"));
+        assert_eq!(fs::read(&a).unwrap(), b"");
+        // It opens straight away: read_document refuses a missing file.
+        assert_eq!(read_document_blocking(a).unwrap().markdown, "");
+    }
+
+    #[test]
+    fn listing_drafts_keeps_the_ones_with_work_and_clears_the_blank_ones() {
+        let dir = tempdir().unwrap();
+        let drafts = dir.path().join("drafts");
+        let empty = new_draft_blocking(&drafts).unwrap();
+        let spaces = new_draft_blocking(&drafts).unwrap();
+        fs::write(&spaces, "  
+
+").unwrap();
+        let work = new_draft_blocking(&drafts).unwrap();
+        fs::write(&work, "# my notes").unwrap();
+        let annotated = new_draft_blocking(&drafts).unwrap();
+        fs::write(sidecar_path_for(Path::new(&annotated)), "{}").unwrap();
+        fs::write(drafts.join("notes.txt"), "not a document").unwrap();
+
+        let mut listed = list_drafts_blocking(&drafts).unwrap();
+        listed.sort();
+        let mut want = vec![work, annotated];
+        want.sort();
+        assert_eq!(listed, want);
+        assert!(!Path::new(&empty).exists());
+        assert!(!Path::new(&spaces).exists());
+        assert!(list_drafts_blocking(&dir.path().join("missing")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn discarding_a_draft_removes_it_and_its_annotations() {
+        let dir = tempdir().unwrap();
+        let drafts = dir.path().join("drafts");
+        let draft = new_draft_blocking(&drafts).unwrap();
+        let sidecar = sidecar_path_for(Path::new(&draft));
+        fs::write(&sidecar, "{}").unwrap();
+        discard_draft_blocking(&drafts, Path::new(&draft)).unwrap();
+        assert!(!Path::new(&draft).exists());
+        assert!(!sidecar.exists());
+        // Already gone is fine.
+        discard_draft_blocking(&drafts, Path::new(&draft)).unwrap();
+    }
+
+    #[test]
+    fn discarding_refuses_anything_outside_the_drafts_folder() {
+        let dir = tempdir().unwrap();
+        let drafts = dir.path().join("drafts");
+        fs::create_dir_all(&drafts).unwrap();
+        let mine = dir.path().join("mine.md");
+        fs::write(&mine, "# keep me").unwrap();
+        assert!(discard_draft_blocking(&drafts, &mine).is_err());
+        let sneaky = drafts.join("..").join("mine.md");
+        assert!(discard_draft_blocking(&drafts, &sneaky).is_err());
+        let nested = drafts.join("sub");
+        fs::create_dir_all(&nested).unwrap();
+        let deep = nested.join("x.md");
+        fs::write(&deep, "x").unwrap();
+        assert!(discard_draft_blocking(&drafts, &deep).is_err());
+        let txt = drafts.join("x.txt");
+        fs::write(&txt, "x").unwrap();
+        assert!(discard_draft_blocking(&drafts, &txt).is_err());
+        assert!(mine.exists() && deep.exists() && txt.exists());
     }
 }

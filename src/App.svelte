@@ -46,7 +46,7 @@
   import { doc } from './stores/doc';
   import TocButton from './components/TocButton.svelte';
   import HistoryPanel from './components/HistoryPanel.svelte';
-  import { newDocument, saveDocument, saveDocumentAs } from './lib/doc-actions';
+  import { newDocument, recoverDrafts, saveDocument, saveDocumentAs } from './lib/doc-actions';
   import GoToBox from './components/GoToBox.svelte';
   import FindBar from './components/FindBar.svelte';
   import QuickSwitcher from './components/QuickSwitcher.svelte';
@@ -72,7 +72,7 @@
   } from './stores/session-persist';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { welcomeDocPath } from './stores/welcome';
-  import { ensureWelcomeDoc, onOpenRequested, prefetchDocument } from './lib/tauri-api';
+  import { ensureWelcomeDoc, onOpenRequested, prefetchDocument, windowLabel } from './lib/tauri-api';
   import { finishStartupTrace, startupMark } from './lib/startup-trace';
   import { check as checkForUpdate } from '@tauri-apps/plugin-updater';
   import { addToast } from './stores/toasts';
@@ -483,6 +483,10 @@
         }
       }
       if (restoring) await finishSessionRestore();
+      // New Documents a previous run left unsaved (a crash, a quit, or a tab
+      // closed before Save As) come back as draft tabs. Main window only:
+      // the drafts folder is shared by every window.
+      if (windowLabel() === 'main') await recoverDrafts();
     }
 
     // "How do you want to use remarkdown?" — once, in the main window, for

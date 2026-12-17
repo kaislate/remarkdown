@@ -6,7 +6,12 @@ vi.mock('../../src/stores/doc', async () => {
   return { ...actual, reloadSession: vi.fn(async () => {}) };
 });
 
+vi.mock('../../src/lib/remd-api', () => ({ discardDraft: vi.fn(async () => {}) }));
+vi.mock('../../src/stores/toasts', () => ({ addToast: vi.fn() }));
+
 import { reloadSession } from '../../src/stores/doc';
+import { discardDraft } from '../../src/lib/remd-api';
+import { addToast } from '../../src/stores/toasts';
 import { createSession, sessions, activeSession, type DocSession } from '../../src/stores/sessions';
 import {
   samePath,
@@ -30,7 +35,33 @@ function withDoc(path: string): DocSession {
 }
 
 describe('tabs', () => {
-  beforeEach(() => vi.mocked(reloadSession).mockClear());
+  beforeEach(() => vi.clearAllMocks());
+
+  it('closing an empty draft removes its file; one with work is kept to reopen', async () => {
+    const empty = withDoc('/appdata/drafts/Untitled.md');
+    empty.isDraft = true;
+    const work = withDoc('/appdata/drafts/Untitled 2.md');
+    work.isDraft = true;
+    work.editedMarkdown = '# my plan';
+    const named = withDoc('/notes/a.md');
+    addSession(empty);
+    addSession(work);
+    addSession(named);
+
+    await closeSession(empty.id);
+    expect(discardDraft).toHaveBeenCalledWith('/appdata/drafts/Untitled.md');
+    expect(addToast).not.toHaveBeenCalled();
+
+    await closeSession(work.id);
+    expect(discardDraft).toHaveBeenCalledTimes(1);
+    const toast = vi.mocked(addToast).mock.calls[0][0];
+    expect(toast.message).toContain('Untitled 2.md');
+    toast.action!.onClick();
+    expect(discardDraft).toHaveBeenLastCalledWith('/appdata/drafts/Untitled 2.md');
+
+    await closeSession(named.id);
+    expect(discardDraft).toHaveBeenCalledTimes(2);
+  });
 
   it('moveSession puts a tab before or after another, keeping the rest in order', () => {
     const a = withDoc('/a.md');

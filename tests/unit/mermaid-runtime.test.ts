@@ -97,6 +97,11 @@ describe('mermaid runtime: a render that never settles', () => {
       const hung = renderMermaid('flowchart TD\nHANG', DARK);
       const next = renderMermaid('flowchart TD\nB', DARK);
       const out = await hung;
+      // Only the hung render is meant to hit the short timeout: restore
+      // the default before the next one starts (it is several microtask
+      // hops behind), or a slow runner can time it out too while the
+      // test is still flushing.
+      setMermaidRenderTimeoutForTests(null);
       expect(out.ok).toBe(false);
       expect(out.ok === false && out.transient).toBe(true);
       // A timeout says nothing about the diagram — don't remember it.
@@ -116,6 +121,7 @@ describe('mermaid runtime: a render that never settles', () => {
       const hung = renderMermaid('flowchart TD\nHANG@{ img: "https://example.com/x.png" }', DARK);
       const next = renderMermaid('flowchart TD\nB', DARK);
       const out = await hung;
+      setMermaidRenderTimeoutForTests(null); // see above
       expect(out.ok === false && out.transient).toBe(true);
       await flush();
       expect(mocked.renders.map((r) => r.source)).toEqual(['flowchart TD\nB']);

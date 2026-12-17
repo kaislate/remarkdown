@@ -115,8 +115,21 @@ export async function saveFileDialog(
   });
 }
 
+// Creates an empty draft file in the app's drafts folder and returns its path.
 export async function newDraftPath(): Promise<string> {
   return await invoke<string>('new_draft_path');
+}
+
+// Drafts left with something in them (after a crash, or closed unsaved),
+// newest first. Blank ones are removed by the call.
+export async function listDrafts(): Promise<string[]> {
+  return await invoke<string[]>('list_drafts');
+}
+
+// Removes a draft and its annotations. Refused for anything outside the
+// app's drafts folder.
+export async function discardDraft(path: string): Promise<void> {
+  await invoke('discard_draft', { path });
 }
 
 // Kept here as well as in tauri-api.ts so the new modules (Save As, .remd
