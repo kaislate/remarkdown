@@ -18,6 +18,12 @@ updates:
     groups:
       npm:
         patterns: ['*']
+    ignore:
+      # svelte-check's peer range accepts TypeScript 7 only from 7.1, so a
+      # bump to 7.0.x fails `npm ci`. Take the TypeScript major by hand once
+      # svelte-check and the 7.x line agree.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: cargo
     directory: /src-tauri
