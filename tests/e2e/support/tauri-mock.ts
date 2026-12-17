@@ -230,10 +230,19 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
       const v = {
         id: `v${now}-${list.length}`, sha256, bytes: bytes.length, savedAt: new Date(now).toISOString(),
         savedAtMs: now, source: args?.source, label: args?.label ?? undefined, pinned: false,
+        markdown,
       };
       versions[path] = [v, ...list];
       (window as any).__E2E_VERSIONS__ = versions;
       return v;
+    }
+    case 'read_version': {
+      // Seeded versions may carry their text; recorded ones keep it below.
+      const list = ((window as any).__E2E_VERSIONS__ ?? {})[args?.path as string] ?? [];
+      const v = list.find((x: { id: string }) => x.id === args?.id);
+      if (!v) throw { Io: `no version ${args?.id}` };
+      const { markdown, ...version } = v;
+      return { version, markdown: markdown ?? '' };
     }
     case 'list_versions':
       return ((window as any).__E2E_VERSIONS__ ?? {})[args?.path as string] ?? [];

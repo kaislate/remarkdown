@@ -49,6 +49,7 @@ An adversarial review of the new features found no critical or high-severity iss
 
 - Save As now keeps the document's annotations; before, the new file opened without them.
 - Save As for a new document opens where the system would, not in remarkdown's own folder.
+- **Version history** opened from the menu or the saving guide now stays open; the click that opened it used to close it again.
 - CI: clippy warnings from the new package code, and a timing-sensitive diagram test that could fail on slow Windows runners.
 
 ---

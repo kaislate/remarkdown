@@ -111,3 +111,21 @@ test('the saving guide opens from the menu and walks through to .remd', async ({
   await dialog.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('Version history opens from the menu and stays open', async ({ page }) => {
+  await page.evaluate(() => {
+    (window as any).__E2E_SEED_DOC__('/e2e/Trip.md', '# Trip\n\nPack light.\n');
+    (window as any).__E2E_SET_DIALOG_PATH__('/e2e/Trip.md');
+  });
+  await menu(page, /^Open…/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Trip' })).toBeVisible();
+  // The menu's click bubbles to the panel's click-outside handler; it must
+  // not close the panel it just opened.
+  await menu(page, /^Version history/);
+  await expect(page.locator('.history-popover')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.history-popover')).toBeVisible();
+  // A later click outside still closes it.
+  await page.getByRole('heading', { level: 1, name: 'Trip' }).click();
+  await expect(page.locator('.history-popover')).toHaveCount(0);
+});
