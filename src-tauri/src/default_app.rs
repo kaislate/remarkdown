@@ -48,6 +48,19 @@ pub fn registry_plan(exe: &str) -> Vec<(String, String, String)> {
         plan.push((format!(r"{CAPABILITIES_KEY}\FileAssociations"), format!(".{ext}"), PROG_ID.to_string()));
         plan.push((format!(r"Software\Classes\.{ext}\OpenWithProgids"), PROG_ID.to_string(), String::new()));
     }
+    // .remd packages: opened with the same exe, under their own ProgID so
+    // the Open-with list shows them as a kind of their own.
+    let pkg_prog_id = "remarkdown.Package";
+    let ext = remarkdown::doc_paths::PACKAGE_EXT;
+    plan.push((format!(r"Software\Classes\{pkg_prog_id}"), String::new(), "remarkdown package".to_string()));
+    plan.push((format!(r"Software\Classes\{pkg_prog_id}\DefaultIcon"), String::new(), format!("\"{exe}\",0")));
+    plan.push((
+        format!(r"Software\Classes\{pkg_prog_id}\shell\open\command"),
+        String::new(),
+        format!("\"{exe}\" \"%1\""),
+    ));
+    plan.push((format!(r"{CAPABILITIES_KEY}\FileAssociations"), format!(".{ext}"), pkg_prog_id.to_string()));
+    plan.push((format!(r"Software\Classes\.{ext}\OpenWithProgids"), pkg_prog_id.to_string(), String::new()));
     plan
 }
 
@@ -248,6 +261,16 @@ mod tests {
             r"Software\remarkdown\Capabilities".into(),
         )));
         assert!(plan.contains(&(r"Software\Classes\.md\OpenWithProgids".into(), "remarkdown.Markdown".into(), String::new())));
+        assert!(plan.contains(&(
+            r"Software\remarkdown\Capabilities\FileAssociations".into(),
+            ".remd".into(),
+            "remarkdown.Package".into(),
+        )));
+        assert!(plan.contains(&(
+            r"Software\Classes\remarkdown.Package\shell\open\command".into(),
+            String::new(),
+            "\"x.exe\" \"%1\"".into(),
+        )));
     }
 
     #[test]

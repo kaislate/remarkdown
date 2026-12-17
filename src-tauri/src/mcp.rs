@@ -7,7 +7,9 @@
 //! (atomically, through the same path checks), and starts no window and no
 //! network listener: the IDE that launched it owns the connection.
 //!
-//! Tools: read_annotations, add_note, set_note_status. The app running on a
+//! Tools: read_annotations, add_note, set_note_status, read_lines,
+//! export_review, import_review, and the version history (list_versions,
+//! read_version, diff_versions, restore_version). The app running on a
 //! document notices a sidecar changed under it and asks before overwriting
 //! (lib/save.ts), so the two can be open at once without losing notes.
 
@@ -89,6 +91,64 @@ fn tools() -> Value {
                 },
                 "required": ["path", "markdown"]
             }
+        },
+        {
+            "name": "list_versions",
+            "description": "List a Markdown document's saved versions, newest first: id, savedAt, source (autosave/manual/restore/external/baseline), bytes, label and pinned. Versions live in <file>.remarkdown.history/ and are plain Markdown blobs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string", "description": "Path of the Markdown document" } },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "read_version",
+            "description": "Read one saved version of a Markdown document: its metadata and full Markdown text, by the id list_versions returned.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "id": { "type": "string", "description": "A version id from list_versions" }
+                },
+                "required": ["path", "id"]
+            }
+        },
+        {
+            "name": "diff_versions",
+            "description": "Show a unified diff between two saved versions of a Markdown document (from -> to).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "from": { "type": "string", "description": "Version id to diff from" },
+                    "to": { "type": "string", "description": "Version id to diff to" }
+                },
+                "required": ["path", "from", "to"]
+            }
+        },
+        {
+            "name": "restore_version",
+            "description": "Restore a saved version as the document's current text. Non-destructive: the text being replaced is snapshotted first and the restore is recorded as a new version. Use only when the user asks to restore.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "id": { "type": "string", "description": "Version id to restore" }
+                },
+                "required": ["path", "id"]
+            }
+        },
+        {
+            "name": "export_package",
+            "description": "Write a .remd package for a Markdown document: the document, its annotations file, its local linked images/files and embedded ![[...]] notes with their annotations, in one shareable file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Path of the Markdown document" },
+                    "output": { "type": "string", "description": "Where to write the .remd package" }
+                },
+                "required": ["path", "output"]
+            }
         }
     ])
 }
@@ -146,7 +206,17 @@ fn call(name: &str, args: &Value) -> Result<String, String> {
     // The tool first: a name we don't know is not a missing path.
     if !matches!(
         name,
-        "read_annotations" | "add_note" | "set_note_status" | "read_lines" | "export_review" | "import_review"
+        "read_annotations"
+            | "add_note"
+            | "set_note_status"
+            | "read_lines"
+            | "export_review"
+            | "import_review"
+            | "list_versions"
+            | "read_version"
+            | "diff_versions"
+            | "restore_version"
+            | "export_package"
     ) {
         return Err(format!("unknown tool: {name}"));
     }
@@ -233,6 +303,41 @@ fn call(name: &str, args: &Value) -> Result<String, String> {
         "import_review" => {
             let markdown = args.get("markdown").and_then(Value::as_str).ok_or("markdown is needed")?;
             import_review(path, markdown)
+        }
+        "list_versions" => {
+            let path = crate::cli::resolve_document(path)?;
+            let list = crate::history::list_versions_blocking(path).map_err(io_message)?;
+            serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
+        }
+        "read_version" => {
+            let id = args.get("id").and_then(Value::as_str).ok_or("id is needed")?;
+            let path = crate::cli::resolve_document(path)?;
+            let content = crate::history::read_version_blocking(path, id.to_string()).map_err(io_message)?;
+            serde_json::to_string_pretty(&content).map_err(|e| e.to_string())
+        }
+        "diff_versions" => {
+            let from = args.get("from").and_then(Value::as_str).ok_or("from is needed")?;
+            let to = args.get("to").and_then(Value::as_str).ok_or("to is needed")?;
+            let path = crate::cli::resolve_document(path)?;
+            crate::history::diff_versions_blocking(path, from.to_string(), to.to_string()).map_err(io_message)
+        }
+        "restore_version" => {
+            let id = args.get("id").and_then(Value::as_str).ok_or("id is needed")?;
+            let path = crate::cli::resolve_document(path)?;
+            let version = crate::history::restore_version_blocking(path, id.to_string()).map_err(io_message)?;
+            serde_json::to_string_pretty(&json!({
+                "restored": id,
+                "version": version,
+                "message": "Restored the version; the previous text is in the history."
+            }))
+            .map_err(|e| e.to_string())
+        }
+        "export_package" => {
+            let output = args.get("output").and_then(Value::as_str).ok_or("output is needed")?;
+            let path = crate::cli::resolve_document(path)?;
+            let output = crate::cli::resolve_document(output)?;
+            let result = crate::bundle::export_package_blocking(path, output).map_err(io_message)?;
+            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
         }
         other => Err(format!("unknown tool: {other}")),
     }
@@ -583,7 +688,19 @@ mod tests {
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["read_annotations", "add_note", "set_note_status", "read_lines", "export_review", "import_review"]
+            [
+                "read_annotations",
+                "add_note",
+                "set_note_status",
+                "read_lines",
+                "export_review",
+                "import_review",
+                "list_versions",
+                "read_version",
+                "diff_versions",
+                "restore_version",
+                "export_package"
+            ]
         );
         for t in r["result"]["tools"].as_array().unwrap() {
             assert!(t["inputSchema"]["required"].as_array().unwrap().contains(&json!("path")));
@@ -637,6 +754,55 @@ mod tests {
         // A reply to nothing says so, and writes nothing.
         assert!(call("add_note", &json!({ "path": path, "replyTo": "nope", "body": "x" })).is_err());
         assert_eq!(crate::cli::summary_of(&path).unwrap()["annotations"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn versions_can_be_listed_read_diffed_and_restored() {
+        let (_dir, path) = doc_with_sidecar();
+        let first = crate::history::record_version_blocking(
+            path.clone(), "# Title\n\nFirst.\n".into(), "manual".into(), None,
+        )
+        .unwrap();
+        let second = crate::history::record_version_blocking(
+            path.clone(), "# Title\n\nSecond.\n".into(), "manual".into(), None,
+        )
+        .unwrap();
+        let list = call("list_versions", &json!({ "path": path })).unwrap();
+        let versions: Vec<Value> = serde_json::from_str(&list).unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0]["id"], second.id);
+
+        let read = call("read_version", &json!({ "path": path, "id": first.id })).unwrap();
+        let content: Value = serde_json::from_str(&read).unwrap();
+        assert_eq!(content["markdown"], "# Title\n\nFirst.\n");
+
+        let diff = call("diff_versions", &json!({ "path": path, "from": first.id, "to": second.id })).unwrap();
+        assert!(diff.contains("-First.") && diff.contains("+Second."), "{diff}");
+
+        let restored = call("restore_version", &json!({ "path": path, "id": first.id })).unwrap();
+        assert!(restored.contains("Restored"));
+        let now = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(now, "# Title\n\nFirst.\n");
+    }
+
+    #[test]
+    fn packages_can_be_exported_through_mcp() {
+        let (dir, path) = doc_with_sidecar();
+        let media = dir.path().join("pic.png");
+        std::fs::write(&media, b"png").unwrap();
+        let doc = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{doc}\n![pic](pic.png)\n")).unwrap();
+        let out = dir.path().join("out.remd");
+        let result = call(
+            "export_package",
+            &json!({ "path": path, "output": out.to_string_lossy() }),
+        )
+        .unwrap();
+        assert!(result.contains("\"main\": \"a.md\""), "{result}");
+        assert!(result.contains("\"assets\": 1"), "{result}");
+        assert!(out.is_file());
+        let list = call("list_versions", &json!({ "path": path })).unwrap();
+        assert_eq!(list.trim(), "[]");
     }
 
     #[test]

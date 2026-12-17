@@ -6,10 +6,12 @@
 //! (`remarkdown-cli`, crates/cli/src/main.rs) both use this. Nothing here may
 //! depend on Tauri, so the console binary never links the webview stack.
 
+pub mod bundle;
 pub mod cli;
 pub mod doc_paths;
 pub mod document;
 pub mod error;
+pub mod history;
 pub mod mcp;
 pub mod path_safety;
 pub mod sidecar;

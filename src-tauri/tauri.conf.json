@@ -79,6 +79,15 @@
         "role": "Editor",
         "mimeType": "text/markdown",
         "contentTypes": ["net.daringfireball.markdown"]
+      },
+      {
+        "ext": [
+          "remd"
+        ],
+        "name": "remarkdown.Package",
+        "description": "remarkdown package",
+        "role": "Editor",
+        "mimeType": "application/x-remarkdown-package"
       }
     ],
     "windows": {

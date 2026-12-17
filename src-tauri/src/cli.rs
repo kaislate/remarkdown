@@ -18,6 +18,11 @@ pub enum Mode {
     /// No headless flag: open the window, as always.
     Gui,
     Annotations { path: String, json: bool },
+    History { path: String },
+    ShowVersion { path: String, id: String },
+    DiffVersions { path: String, from: String, to: String },
+    ExportPackage { path: String, output: String },
+    UnpackPackage { package: String, folder: Option<String> },
     Mcp,
     Help,
     Version,
@@ -29,11 +34,23 @@ remarkdown - read, mark up and edit Markdown
   remarkdown <file.md>[:line]      open a document (the line is optional)
   remarkdown --annotations <file>  list what's marked in a document
              [--json]             as JSON instead of lines of text
+  remarkdown --history <file>      list the document's versions as JSON
+  remarkdown --show-version <file> <id>
+                                   print one version's Markdown
+  remarkdown --diff-versions <file> <from> <to>
+                                   unified diff between two versions
+  remarkdown --export-package <file.md> <out.remd>
+                                   pack a document, its annotations and linked files
+  remarkdown --unpack-package <file.remd> [folder]
+                                   unpack a package beside it (or into folder) and print its main document
   remarkdown --mcp                run the MCP server on stdin/stdout
   remarkdown --version            print the version
   remarkdown --help               this text
 
-Annotations live beside the document in <file>.md.remarkdown.json.";
+Annotations live beside the document in <file>.md.remarkdown.json.
+Versions live beside it in <file>.md.remarkdown.history/ (index.json and
+content-addressed blobs), readable with any file tool.
+Packages (.remd) are gzip'd tar files with a manifest.json and content/.";
 
 pub fn parse(args: &[String]) -> Result<Mode, String> {
     let mut mode = Mode::Gui;
@@ -61,6 +78,63 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
                     .ok_or_else(|| "--annotations needs a document".to_string())?;
                 mode = Mode::Annotations { path: path.clone(), json };
                 i += 1;
+            }
+            "--history" => {
+                let path = args
+                    .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--history needs a document".to_string())?;
+                mode = Mode::History { path: path.clone() };
+                i += 1;
+            }
+            "--show-version" => {
+                let path = args
+                    .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--show-version needs a document".to_string())?;
+                let id = args
+                    .get(i + 2)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--show-version needs a version id".to_string())?;
+                mode = Mode::ShowVersion { path: path.clone(), id: id.clone() };
+                i += 2;
+            }
+            "--diff-versions" => {
+                let path = args
+                    .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--diff-versions needs a document".to_string())?;
+                let from = args
+                    .get(i + 2)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--diff-versions needs a version id".to_string())?;
+                let to = args
+                    .get(i + 3)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--diff-versions needs a second version id".to_string())?;
+                mode = Mode::DiffVersions { path: path.clone(), from: from.clone(), to: to.clone() };
+                i += 3;
+            }
+            "--export-package" => {
+                let path = args
+                    .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--export-package needs a document".to_string())?;
+                let output = args
+                    .get(i + 2)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--export-package needs an output .remd path".to_string())?;
+                mode = Mode::ExportPackage { path: path.clone(), output: output.clone() };
+                i += 2;
+            }
+            "--unpack-package" => {
+                let package = args
+                    .get(i + 1)
+                    .filter(|p| !p.starts_with('-'))
+                    .ok_or_else(|| "--unpack-package needs a .remd file".to_string())?;
+                let folder = args.get(i + 2).filter(|p| !p.starts_with('-')).cloned();
+                i += if folder.is_some() { 2 } else { 1 };
+                mode = Mode::UnpackPackage { package: package.clone(), folder };
             }
             other if other.starts_with('-') => return Err(format!("unknown option: {other}")),
             // A plain path is for the window, as always.
@@ -201,6 +275,66 @@ pub fn summary_of(path: &str) -> Result<Value, String> {
     }))
 }
 
+fn history_list(path: &str) -> Result<String, String> {
+    let path = resolve_document(path)?;
+    let list = crate::history::list_versions_blocking(path).map_err(history_message)?;
+    serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
+}
+
+fn history_show(path: &str, id: &str) -> Result<String, String> {
+    let path = resolve_document(path)?;
+    let content = crate::history::read_version_blocking(path, id.to_string()).map_err(history_message)?;
+    let mut out = content.markdown;
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn history_diff(path: &str, from: &str, to: &str) -> Result<String, String> {
+    let path = resolve_document(path)?;
+    crate::history::diff_versions_blocking(path, from.to_string(), to.to_string())
+        .map_err(history_message)
+}
+
+fn package_export(path: &str, output: &str) -> Result<String, String> {
+    let path = resolve_document(path)?;
+    let output = resolve_document(output)?;
+    let result = crate::bundle::export_package_blocking(path, output).map_err(history_message)?;
+    serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+}
+
+fn package_unpack(package: &str, folder: Option<&str>) -> Result<String, String> {
+    let package = resolve_document(package)?;
+    let (mode, dir) = match folder {
+        Some(f) => ("folder", Some(resolve_document(f)?)),
+        None => ("beside", None),
+    };
+    let result = crate::bundle::unpack_package_blocking(package, mode.into(), dir, None)
+        .map_err(history_message)?;
+    serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+}
+
+fn history_message(e: CommandError) -> String {
+    match e {
+        CommandError::Io(m) => m,
+        other => format!("{other}"),
+    }
+}
+
+fn run_result(result: Result<String, String>) -> i32 {
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            0
+        }
+        Err(e) => {
+            eprintln!("remarkdown: {e}");
+            1
+        }
+    }
+}
+
 pub fn run(mode: Mode) -> i32 {
     match mode {
         Mode::Gui => 0,
@@ -213,6 +347,11 @@ pub fn run(mode: Mode) -> i32 {
             0
         }
         Mode::Mcp => crate::mcp::serve(),
+        Mode::History { path } => run_result(history_list(&path)),
+        Mode::ShowVersion { path, id } => run_result(history_show(&path, &id)),
+        Mode::DiffVersions { path, from, to } => run_result(history_diff(&path, &from, &to)),
+        Mode::ExportPackage { path, output } => run_result(package_export(&path, &output)),
+        Mode::UnpackPackage { package, folder } => run_result(package_unpack(&package, folder.as_deref())),
         Mode::Annotations { path, json } => match summary_of(&path) {
             Ok(summary) if json => {
                 println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
@@ -324,6 +463,40 @@ mod tests {
     }
 
     #[test]
+    fn history_flags_read_versions() {
+        assert_eq!(
+            parse(&argv(&["--history", "a.md"])),
+            Ok(Mode::History { path: "a.md".into() })
+        );
+        assert_eq!(
+            parse(&argv(&["--show-version", "a.md", "123"])),
+            Ok(Mode::ShowVersion { path: "a.md".into(), id: "123".into() })
+        );
+        assert_eq!(
+            parse(&argv(&["--diff-versions", "a.md", "123", "456"])),
+            Ok(Mode::DiffVersions { path: "a.md".into(), from: "123".into(), to: "456".into() })
+        );
+    }
+
+    #[test]
+    fn package_flags_parse() {
+        assert_eq!(
+            parse(&argv(&["--export-package", "a.md", "a.remd"])),
+            Ok(Mode::ExportPackage { path: "a.md".into(), output: "a.remd".into() })
+        );
+        assert_eq!(
+            parse(&argv(&["--unpack-package", "a.remd"])),
+            Ok(Mode::UnpackPackage { package: "a.remd".into(), folder: None })
+        );
+        assert_eq!(
+            parse(&argv(&["--unpack-package", "a.remd", "out"])),
+            Ok(Mode::UnpackPackage { package: "a.remd".into(), folder: Some("out".into()) })
+        );
+        assert!(parse(&argv(&["--export-package", "a.md"])).is_err());
+        assert!(parse(&argv(&["--unpack-package"])).is_err());
+    }
+
+    #[test]
     fn help_version_and_mcp() {
         assert_eq!(parse(&argv(&["--help"])), Ok(Mode::Help));
         assert_eq!(parse(&argv(&["--version"])), Ok(Mode::Version));
@@ -333,6 +506,9 @@ mod tests {
     #[test]
     fn misuse_says_so() {
         assert!(parse(&argv(&["--annotations"])).is_err());
+        assert!(parse(&argv(&["--history"])).is_err());
+        assert!(parse(&argv(&["--show-version", "a.md"])).is_err());
+        assert!(parse(&argv(&["--diff-versions", "a.md", "1"])).is_err());
         assert!(parse(&argv(&["--nope"])).is_err());
     }
 

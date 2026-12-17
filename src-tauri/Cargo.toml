@@ -27,6 +27,13 @@ thiserror = "2"
 directories = "6"
 tokio = { version = "1", features = ["sync"] }
 percent-encoding = "2"
+# Version timestamps and unified diffs (history.rs). Both are pure Rust and
+# Tauri-free, so the console binary keeps its small core.
+time = { version = "0.3", features = ["formatting"] }
+similar = "2"
+# .remd packages: a gzip'd tar with a manifest (bundle.rs).
+tar = "0.4"
+flate2 = "1"
 # The in-app download of the console CLI (addon.rs): the same HTTP and TLS
 # the updater already links, so nothing new is compiled in.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }

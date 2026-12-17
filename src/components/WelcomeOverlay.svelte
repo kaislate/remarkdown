@@ -9,7 +9,7 @@
     dismissTutorialForever,
   } from '../stores/tutorial';
   import { settings } from '../stores/settings';
-  import { glassMenuOpen, minimapShown, notesOpen, tocOpen } from '../stores/ui';
+  import { glassMenuOpen, historyOpen, minimapShown, notesOpen, tocOpen } from '../stores/ui';
   import { readerMode } from '../stores/reader-mode';
   import { isWelcomeDocOpen } from '../stores/welcome';
   import { inkSwapping } from '../lib/ink-transition';
@@ -57,7 +57,7 @@
   // With a menu, the contents or the re.marks panel open the tour steps
   // aside for a note on closing it.
   const openLayer = $derived(
-    $glassMenuOpen ? 'menu' : $tocOpen ? 'contents' : $notesOpen ? 're.marks panel' : '',
+    $glassMenuOpen ? 'menu' : $tocOpen ? 'contents' : $notesOpen ? 're.marks panel' : $historyOpen ? 'history panel' : '',
   );
   const menuNote = $derived(openLayer !== '' && $tutorialOverlayVisible);
 

@@ -5,7 +5,7 @@
   import { openModal } from '../stores/modals';
   import { goToOpen } from '../stores/go-to';
   import { findOpen } from '../stores/find';
-  import { increaseZoom, decreaseZoom, resetZoom, toggleMinimap } from '../stores/ui';
+  import { increaseZoom, decreaseZoom, resetZoom, toggleMinimap, commandPaletteOpen, historyOpen } from '../stores/ui';
   import { toggleReaderMode } from '../stores/reader-mode';
   import { toggleEditMode } from '../stores/edit-mode';
   import { toggleTabsShown } from '../lib/tab-visibility';
@@ -33,6 +33,12 @@
     { id: 'vault-search', label: 'Search the vault', hint: formatShortcut('Ctrl+Shift+F'), run: () => vaultSearchOpen.set(true) },
     { id: 'find', label: 'Find in document', hint: formatShortcut('Ctrl+F'), run: () => findOpen.set(true) },
     { id: 'open', label: 'Open a file…', run: () => void openViaDialog() },
+    { id: 'open-package', label: 'Open a package…', run: () => void import('../lib/package').then((m) => m.openPackageViaDialog()) },
+    { id: 'new-document', label: 'New document', hint: formatShortcut('Ctrl+N'), run: () => void import('../lib/doc-actions').then((m) => m.newDocument()) },
+    { id: 'save', label: 'Save', hint: formatShortcut('Ctrl+S'), run: () => void import('../lib/doc-actions').then((m) => m.saveDocument()) },
+    { id: 'save-as', label: 'Save as…', hint: formatShortcut('Ctrl+Shift+S'), run: () => void import('../lib/doc-actions').then((m) => m.saveDocumentAs()) },
+    { id: 'history', label: 'Version history', run: () => historyOpen.update((v) => !v) },
+    { id: 'export-package', label: 'Export as package…', run: () => void import('../lib/package').then((m) => m.exportCurrentDocument()) },
     { id: 'go-to', label: 'Go to a line or heading…', hint: formatShortcut('Ctrl+G'), run: () => goToOpen.set(true) },
     { id: 'reader', label: 'Toggle reader mode', run: () => toggleReaderMode() },
     { id: 'edit', label: 'Toggle edit mode', hint: formatShortcut('Ctrl+E'), run: () => toggleEditMode() },
@@ -72,7 +78,6 @@
     $vaultFiles.filter((f) => /(^|[\\/])templates?[\\/]/i.test(f.rel)),
   );
 
-  let open = $state(false);
   let query = $state('');
   let index = $state(0);
   let input = $state<HTMLInputElement | null>(null);
@@ -96,7 +101,7 @@
   );
 
   $effect(() => {
-    if (!open) return;
+    if (!$commandPaletteOpen) return;
     query = '';
     index = 0;
     void Promise.resolve().then(() => input?.focus());
@@ -107,7 +112,7 @@
   });
 
   function run(c: Command): void {
-    open = false;
+    commandPaletteOpen.set(false);
     c.run();
   }
 
@@ -125,7 +130,7 @@
       e.preventDefault();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      open = false;
+      commandPaletteOpen.set(false);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       index = results.length ? (index + 1) % results.length : 0;
@@ -147,16 +152,16 @@
     switcherOpen.set(false);
     vaultSearchOpen.set(false);
     findOpen.set(false);
-    open = !open;
+    commandPaletteOpen.update((v) => !v);
   }
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-{#if open}
+{#if $commandPaletteOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="palette-scrim" role="presentation" onclick={() => (open = false)}>
+  <div class="palette-scrim" role="presentation" onclick={() => commandPaletteOpen.set(false)}>
     <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label="Command palette" onclick={(e) => e.stopPropagation()}>
       <input
         bind:this={input}

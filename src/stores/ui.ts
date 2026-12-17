@@ -20,6 +20,10 @@ export const minimapShown = writable<boolean>(readBool(MINIMAP_KEY, true));
 export const glassMenuOpen = writable<boolean>(false);
 export const tocOpen = writable<boolean>(false);
 export const notesOpen = writable<boolean>(false);
+// The version history panel, and the command palette (opened from the menu
+// as well as Ctrl+P).
+export const historyOpen = writable<boolean>(false);
+export const commandPaletteOpen = writable<boolean>(false);
 
 if (typeof localStorage !== 'undefined') {
   minimapShown.subscribe((v) => {

@@ -22,7 +22,7 @@
   import { debounce } from '../lib/editor/debounce';
   import type { Debounced } from '../lib/editor/debounce';
   import { settings } from '../stores/settings';
-  import { activeSession } from '../stores/sessions';
+  import { activeSession, type DocSession } from '../stores/sessions';
   import { onBeforeSwitch, restoreScroll, samePath } from '../stores/tabs';
   import { onDestroy } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -30,7 +30,8 @@
   import { platform } from '../lib/platform';
   import { activeModal } from '../stores/modals';
   import { linkAction } from '../lib/link-action';
-  import { openPaths } from '../lib/open-files';
+  import { openPaths, openViaDialog } from '../lib/open-files';
+  import { newDocument } from '../lib/doc-actions';
   import { openExternal, readDocument, toAssetUrl } from '../lib/tauri-api';
   import { render } from '../lib/MarkdownRenderer';
   import { joinPath, resolveImageSrc } from '../lib/image-paths';
@@ -444,6 +445,19 @@
   // serialized when the save actually runs (or is flushed), not per keystroke.
   let pendingSave: Debounced<[() => string]> | null = null;
 
+  // Write whatever this tab has pending right now: the debounced autosave if
+  // one is waiting, or - when "Save edits automatically" is off - the latest
+  // edited text held on the session. Used when leaving edit mode, switching
+  // tabs and closing the window, so manual mode loses nothing.
+  function flushPendingEdits(session: DocSession): void {
+    pendingSave?.flush();
+    if (get(settings).autosaveEdits || !get(session.editMode)) return;
+    if (session.editConflict || session.discardPendingEdits) return;
+    const d = get(session.doc);
+    if (!d || session.editedMarkdown === null) return;
+    void saveEditedMarkdown(session, d.path, session.editedMarkdown);
+  }
+
   // CSS Custom Highlight API ranges live in a global registry; the
   // HighlightLayer component unmounts when entering edit mode but the
   // ranges it registered persist. Clear them so they don't paint stale
@@ -481,7 +495,7 @@
       // pipeline (annotations re-resolve, orphans go to the orphan
       // panel via the standard flow). The stashed editor state belongs
       // to the edit session that just ended.
-      pendingSave?.flush();
+      flushPendingEdits(session);
       session.editorState = null;
       // Everything below names `session` explicitly: it's async and the
       // user may have switched tabs — or re-entered edit mode — by the time
@@ -506,7 +520,7 @@
   // Before the active tab changes: write any pending edit-mode autosave to
   // the outgoing tab's file and remember exactly where it was scrolled.
   onDestroy(onBeforeSwitch(async (outgoing) => {
-    pendingSave?.flush();
+    flushPendingEdits(outgoing);
     if (scrollEl) outgoing.scrollTop = scrollEl.scrollTop;
     // Callers (switch, close, window close) need to know whether that save
     // landed or hit a conflict.
@@ -526,7 +540,15 @@
     pendingSave = debounce((readMarkdown: () => string) => {
       void saveEditedMarkdown(session, currentDoc.path, readMarkdown());
     }, ms);
-    return () => pendingSave?.flush();
+    const cancel = () => pendingSave?.cancel();
+    const flush = () => flushPendingEdits(session);
+    session.cancelPendingEdit = cancel;
+    session.flushPendingEdit = flush;
+    return () => {
+      pendingSave?.flush();
+      if (session.cancelPendingEdit === cancel) session.cancelPendingEdit = null;
+      if (session.flushPendingEdit === flush) session.flushPendingEdit = null;
+    };
   });
 
   function onEditorChange(readMarkdown: () => string) {
@@ -538,7 +560,10 @@
     // A tab opened "ready to edit" keeps watching its file until the first
     // keystroke; from here on our own saves would come back as reloads.
     if (!session.watcherPaused) void pauseFileWatcher(session);
-    pendingSave?.(readMarkdown);
+    // Manual mode ("Save edits automatically" off): keep the latest text on
+    // the session only; Save, leaving edit mode, switching tabs and closing
+    // write it.
+    if (get(settings).autosaveEdits) pendingSave?.(readMarkdown);
   }
 </script>
 
@@ -556,6 +581,10 @@
   {#if $doc === null}
     <div class="empty">
       <p>Open a markdown file to start reading.</p>
+      <div class="empty-actions">
+        <button class="primary" onclick={() => void newDocument()}>New document</button>
+        <button onclick={() => void openViaDialog()}>Open…</button>
+      </div>
     </div>
   {:else}
     <!-- Keyed on the tab so switching tabs cross-fades the page in. The
@@ -707,6 +736,32 @@
     font-family: var(--font-sans);
     font-size: 14px;
     text-align: center;
+  }
+  .empty-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .empty-actions button {
+    font: 500 13px var(--font-sans);
+    color: var(--fg-1);
+    background: var(--glass-fill);
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    padding: 7px 14px;
+    cursor: pointer;
+  }
+  .empty-actions button:hover {
+    color: var(--fg-0);
+    border-color: var(--accent-soft);
+    background: var(--accent-soft);
+  }
+  .empty-actions button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg-0);
+    font-weight: 600;
   }
   /* Full-width container so the draw tool can paint anywhere on the canvas. */
   .content {

@@ -59,6 +59,13 @@ export const SettingsSchema = z.object({
   // Keep the tab bar on screen while reading (quiet until pointed at),
   // instead of hiding every bit of chrome.
   readerTabs: z.boolean(),
+  // Write edits while typing (after saveDebounceMs). Off: Save (Ctrl+S),
+  // leaving edit mode, switching tabs and closing write them. Either way
+  // each save is recorded in the document's version history.
+  autosaveEdits: z.boolean(),
+  // What opening a .remd package does: unpack beside it, open from the
+  // app's own cache, or ask for a folder each time.
+  remdOpenMode: z.enum(['beside', 'cache', 'ask']),
   // Open documents straight into edit mode (the "Writer" starting layout).
   openInEditMode: z.boolean(),
   // Retired: an old reader-mode minimap option (see readerMinimap). Kept so
@@ -155,6 +162,8 @@ export const DEFAULT_SETTINGS: Settings = {
   openInFocusMode: false,
   readerOnTabSwitch: false,
   readerTabs: false,
+  autosaveEdits: true,
+  remdOpenMode: 'beside',
   openInEditMode: false,
   minimapPopoutInFocusMode: false,
   readerTheme: 'default',

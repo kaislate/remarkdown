@@ -415,3 +415,6 @@ export async function desktopEnv(): Promise<{ os: OS; tiling: boolean }> {
 export async function downloadCli(): Promise<{ path: string }> {
   return await invoke<{ path: string }>('download_cli');
 }
+
+// Version history, .remd packages, dialogs and drafts (lib/remd-api.ts).
+export * from './remd-api';

@@ -21,6 +21,7 @@ import { openDocumentWindow, openFileDialog, takePendingOpens } from './tauri-ap
 import { noteLaunchedPaths } from './startup-trace';
 import { askAboutSidecarConflict } from './sidecar-conflict';
 import { requestPlace, type Place } from './place';
+import { describeError, isPackagePath, resolvePackage } from './package';
 
 // Opens run one at a time. They can overlap in practice — the startup
 // drain and an 'open-requested' event (Explorer multi-select launches a
@@ -57,8 +58,22 @@ async function openPathsNow(paths: string[], opts: OpenOptions): Promise<number>
   let toActivate: DocSession | null = null;
   let lastAdded: DocSession | null = null;
 
-  for (const path of paths) {
-    const place = opts.places?.get(path);
+  for (const original of paths) {
+    let path = original;
+    const place = opts.places?.get(original);
+    // A .remd package is unpacked first (beside the package, into the app's
+    // cache, or into a folder the user picks - the "When opening .remd
+    // files" setting), then its main document opens like any other file.
+    if (isPackagePath(original)) {
+      try {
+        const unpacked = await resolvePackage(original);
+        if (!unpacked) continue; // cancelled "Ask where"
+        path = unpacked.mainPath;
+      } catch (err) {
+        addToast({ kind: 'error', message: `Could not open the package: ${describeError(err)}` });
+        continue;
+      }
+    }
     if (mode === 'tabs') {
       const existing = findSessionByPath(path);
       if (existing) {

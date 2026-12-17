@@ -1,6 +1,6 @@
 // Wires Tauri's native drag-drop events to the doc-loading flow so that
-// dropping a .md / .markdown file from Explorer (or Finder, Files, etc.)
-// onto the window opens it. Every dropped markdown file opens, through the
+// dropping a .md / .markdown / .remd file from Explorer (or Finder, Files,
+// etc.) onto the window opens it. Every dropped file opens, through the
 // same openPaths() as everything else, so the open-mode setting applies.
 //
 // Tauri 2 intercepts file drags at the OS level — they never reach the
@@ -11,7 +11,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { openPaths } from './open-files';
 import { addToast } from '../stores/toasts';
 
-const MD_RE = /\.(md|markdown)$/i;
+const MD_RE = /\.(md|markdown|remd)$/i;
 
 export async function installFileDropHandler(): Promise<() => void> {
   let unlisten: (() => void) | null = null;
@@ -25,7 +25,7 @@ export async function installFileDropHandler(): Promise<() => void> {
       if (mdPaths.length === 0) {
         addToast({
           kind: 'warning',
-          message: 'Drop a .md or .markdown file to open it.',
+          message: 'Drop a .md, .markdown or .remd file to open it.',
         });
         return;
       }

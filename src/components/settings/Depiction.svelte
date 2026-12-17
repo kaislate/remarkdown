@@ -84,6 +84,26 @@
       <g class="newwin"><rect x="46" y="24" width="56" height="40" rx="4" class="page raised" /><rect x="46" y="24" width="56" height="8" rx="4" class="chrome" /></g>
     {/if}
 
+  {:else if name === 'remd-open'}
+    {@const mode = str(value, 'beside')}
+    <rect x="10" y="18" width="34" height="40" rx="5" class="filebody" />
+    <path d="M10 30 H44" class="filefold" />
+    <text x="27" y="44" text-anchor="middle" class="ext">remd</text>
+    <path d="M47 38 H65" class="hand" />
+    <path d="M60 32 L66 38 L60 44" class="hand" />
+    {#if mode === 'ask'}
+      <rect x="70" y="14" width="30" height="42" rx="4" class="page raised" />
+      <text x="85" y="39" text-anchor="middle" class="big">?</text>
+    {:else if mode === 'cache'}
+      <rect x="72" y="14" width="26" height="42" rx="4" class="page raised" />
+      <path d="M78 26 H92 M78 34 H92 M78 42 H88" class="hand" />
+    {:else}
+      <rect x="72" y="14" width="26" height="42" rx="4" class="page raised" />
+      <rect x="78" y="22" width="14" height="2.5" rx="1.25" class="ln" />
+      <rect x="78" y="29" width="14" height="2.5" rx="1.25" class="ln" />
+      <rect x="78" y="36" width="10" height="2.5" rx="1.25" class="ln" />
+    {/if}
+
   {:else if name === 'tab-position'}
     {@const left = str(value, 'top') === 'left'}
     <rect x="8" y="8" width="96" height="54" rx="4" class="page" />

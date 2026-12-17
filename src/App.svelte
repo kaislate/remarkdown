@@ -45,6 +45,8 @@
   import AppContextMenu from './components/AppContextMenu.svelte';
   import { doc } from './stores/doc';
   import TocButton from './components/TocButton.svelte';
+  import HistoryPanel from './components/HistoryPanel.svelte';
+  import { newDocument, saveDocument, saveDocumentAs } from './lib/doc-actions';
   import GoToBox from './components/GoToBox.svelte';
   import FindBar from './components/FindBar.svelte';
   import QuickSwitcher from './components/QuickSwitcher.svelte';
@@ -239,6 +241,20 @@
     });
   }
 
+  // Ctrl+N / Ctrl+S / Ctrl+Shift+S: New document, Save, Save As. Always
+  // preventDefault so the webview never runs its own Save Page / New Window.
+  function onFileKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key !== 's' && key !== 'n') return;
+    if (key === 'n' && e.shiftKey) return;
+    e.preventDefault();
+    if (get(activeModal)) return;
+    if (key === 'n') void newDocument();
+    else if (e.shiftKey) void saveDocumentAs();
+    else void saveDocument();
+  }
+
   function onZoomKey(e: KeyboardEvent) {
     if (!(e.ctrlKey || e.metaKey)) return;
     if (e.key === '+' || e.key === '=') { e.preventDefault(); increaseZoom(); }
@@ -398,6 +414,7 @@
     disposeArticleWidth = unsubWidth;
 
     disposeSave = installSaveWatcher();
+    window.addEventListener('keydown', onFileKey);
     window.addEventListener('keydown', onZoomKey);
     window.addEventListener('keydown', onAnnotUndoKey);
     window.addEventListener('keydown', onToolShortcut);
@@ -527,6 +544,7 @@
     disposeReaderMode();
     unsubEditMode();
     if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', onFileKey);
       window.removeEventListener('keydown', onZoomKey);
       window.removeEventListener('keydown', onAnnotUndoKey);
       window.removeEventListener('keydown', onToolShortcut);
@@ -561,6 +579,7 @@
 {/if}
 <EditModeToggle />
 <TocButton />
+<HistoryPanel />
 <GoToBox />
 <FindBar />
 <QuickSwitcher />

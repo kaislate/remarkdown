@@ -405,7 +405,10 @@ fn walk_tree(root: &Path, mut visit: impl FnMut(&Path) -> bool) -> std::io::Resu
             let Ok(kind) = entry.file_type() else { continue };
             let name = entry.file_name().to_string_lossy().into_owned();
             if kind.is_dir() {
-                if name.starts_with('.') || name == "node_modules" {
+                if name.starts_with('.')
+                    || name == "node_modules"
+                    || remarkdown::history::is_history_dir_name(&name)
+                {
                     continue;
                 }
                 stack.push(path);
@@ -746,8 +749,11 @@ fn save_pasted_image_blocking(doc_path: String, name: String, data: String) -> R
 #[tauri::command]
 pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut all: Vec<&str> = crate::default_app::EXTS.to_vec();
+    all.push(remarkdown::doc_paths::PACKAGE_EXT);
     app.dialog()
         .file()
+        .add_filter("Documents and packages", &all)
         .add_filter("Markdown", &crate::default_app::EXTS)
         .pick_file(move |path| {
             let _ = tx.send(path.map(|p| p.to_string()));
@@ -755,6 +761,44 @@ pub async fn open_file_dialog(app: tauri::AppHandle) -> Result<Option<String>, C
     match rx.await {
         Ok(Some(path)) => Ok(Some(path)),
         Ok(None) => Ok(None), // user cancelled the dialog
+        Err(_) => Err(CommandError::Io("dialog closed unexpectedly".into())),
+    }
+}
+
+/// The Save / Save As / Share dialog: returns the chosen path, or None when
+/// the user cancels. The page names the file and the extension; the dialog
+/// only offers that one kind, so a package can't be saved as `notes.md` by
+/// accident.
+#[tauri::command]
+pub async fn save_file_dialog(
+    app: tauri::AppHandle,
+    default_name: Option<String>,
+    extension: Option<String>,
+    description: Option<String>,
+    start_dir: Option<String>,
+) -> Result<Option<String>, CommandError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file().set_title("Save");
+    if let Some(name) = default_name {
+        dialog = dialog.set_file_name(name);
+    }
+    if let Some(dir) = start_dir {
+        if !dir.is_empty() {
+            dialog = dialog.set_directory(dir);
+        }
+    }
+    if let Some(ext) = extension {
+        let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+        if !ext.is_empty() {
+            let description = description.unwrap_or_else(|| ext.clone());
+            dialog = dialog.add_filter(&description, &[&ext]);
+        }
+    }
+    dialog.save_file(move |path| {
+        let _ = tx.send(path.map(|p| p.to_string()));
+    });
+    match rx.await {
+        Ok(path) => Ok(path),
         Err(_) => Err(CommandError::Io("dialog closed unexpectedly".into())),
     }
 }
@@ -1014,6 +1058,145 @@ fn write_document_blocking(
     Ok(sha256_hex(markdown.as_bytes()))
 }
 
+// �� Version history ����������������─────────────────────────────────────────
+// The storage is the shared core (src-tauri/src/history.rs); these are the
+// Tauri wrappers. The app records a version after a successful write, and
+// reads the timeline for the panel. Nothing here changes the document except
+// restore_version, which is the explicit "go back" action.
+
+#[tauri::command]
+pub async fn list_versions(path: String) -> Result<Vec<remarkdown::history::Version>, CommandError> {
+    on_blocking_thread(move || remarkdown::history::list_versions_blocking(path)).await?
+}
+
+#[tauri::command]
+pub async fn read_version(
+    path: String,
+    id: String,
+) -> Result<remarkdown::history::VersionContent, CommandError> {
+    on_blocking_thread(move || remarkdown::history::read_version_blocking(path, id)).await?
+}
+
+#[tauri::command]
+pub async fn record_version(
+    path: String,
+    markdown: String,
+    source: String,
+    label: Option<String>,
+) -> Result<remarkdown::history::Version, CommandError> {
+    on_blocking_thread(move || {
+        remarkdown::history::record_version_blocking(path, markdown, source, label)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn set_version_pinned(
+    path: String,
+    id: String,
+    pinned: bool,
+) -> Result<remarkdown::history::Version, CommandError> {
+    on_blocking_thread(move || remarkdown::history::set_version_pinned_blocking(path, id, pinned))
+        .await?
+}
+
+#[tauri::command]
+pub async fn diff_versions(path: String, from: String, to: String) -> Result<String, CommandError> {
+    on_blocking_thread(move || remarkdown::history::diff_versions_blocking(path, from, to)).await?
+}
+
+#[tauri::command]
+pub async fn restore_version(
+    path: String,
+    id: String,
+) -> Result<remarkdown::history::Version, CommandError> {
+    on_blocking_thread(move || remarkdown::history::restore_version_blocking(path, id)).await?
+}
+
+// ── .remd packages ──────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn export_package(
+    doc_path: String,
+    dest_path: String,
+) -> Result<remarkdown::bundle::ExportResult, CommandError> {
+    on_blocking_thread(move || remarkdown::bundle::export_package_blocking(doc_path, dest_path)).await?
+}
+
+/// Unpacks a `.remd` package and returns the main document's path.
+/// `mode`: "beside" (next to the package), "folder" (inside `folder`), or
+/// "cache" (in the app's data folder, reused when already unpacked).
+#[tauri::command]
+pub async fn unpack_package(
+    app: tauri::AppHandle,
+    package_path: String,
+    mode: String,
+    folder: Option<String>,
+) -> Result<remarkdown::bundle::ImportResult, CommandError> {
+    use tauri::Manager;
+    let cache_root = if mode == "cache" {
+        Some(
+            app.path()
+                .app_data_dir()
+                .map_err(|e| CommandError::Io(format!("no app_data_dir: {e}")))?
+                .join("packages")
+                .to_string_lossy()
+                .into_owned(),
+        )
+    } else {
+        None
+    };
+    on_blocking_thread(move || {
+        remarkdown::bundle::unpack_package_blocking(package_path, mode, folder, cache_root)
+    })
+    .await?
+}
+
+/// Where a New Document lives until the user picks a path for it: a plain
+/// file in the app's own data folder (`drafts/Untitled-N.md`). Autosave
+/// writes there, so an unnamed document can never overwrite one of the
+/// user's files; Save As writes the chosen file and moves the tab to it.
+#[tauri::command]
+pub async fn new_draft_path(app: tauri::AppHandle) -> Result<String, CommandError> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| CommandError::Io(format!("no app_data_dir: {e}")))?
+        .join("drafts");
+    on_blocking_thread(move || -> Result<String, CommandError> {
+        fs::create_dir_all(&dir)?;
+        for n in 1..=10_000 {
+            let name = if n == 1 { "Untitled.md".to_string() } else { format!("Untitled {n}.md") };
+            let path = dir.join(name);
+            // check_paths_exist-style refusal: no links or folders either.
+            match fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(path.to_string_lossy().into_owned());
+                }
+                _ => continue,
+            }
+        }
+        Err(CommandError::Io("too many drafts in the drafts folder".into()))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn open_package_dialog(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Open a package")
+        .add_filter("remarkdown package", &[remarkdown::doc_paths::PACKAGE_EXT])
+        .pick_file(move |path| {
+            let _ = tx.send(path.map(|p| p.to_string()));
+        });
+    match rx.await {
+        Ok(path) => Ok(path),
+        Err(_) => Err(CommandError::Io("dialog closed unexpectedly".into())),
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -14,6 +14,7 @@ import { settings } from './settings';
 import { activeProxy, activeSession, type DocSession } from './sessions';
 import { isLaunchedPath, startupMark, startupMarkWhenShown, startupTimed } from '../lib/startup-trace';
 import { editorComponent, loadEditor } from '../lib/editor-loader';
+import { recordVersion } from '../lib/remd-api';
 
 export type { DocState } from './doc-types';
 
@@ -108,6 +109,13 @@ export async function loadIntoSession(
   const current = get(session.doc);
   if (!opts.force && current && current.path === r.path && current.sha256 === r.sha256) {
     return true;
+  }
+  // Keep a timeline snapshot of what the file holds when it is first opened
+  // and whenever it changes outside the editor. Recording identical content
+  // is a no-op on the Rust side; a failure must never block opening.
+  if (!session.isDraft) {
+    const sameFile = current?.path === r.path;
+    void recordVersion(r.path, r.markdown, sameFile ? 'external' : 'baseline').catch(() => {});
   }
 
   // Detect "user opened a new doc" vs "current doc reloaded after an

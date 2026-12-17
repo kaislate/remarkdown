@@ -5,7 +5,8 @@
   import { derivePreReleaseLabel } from '../lib/prerelease';
   import { availableUpdate } from '../stores/updates';
   import { openPaths, openViaDialog } from '../lib/open-files';
-  import { glassMenuOpen } from '../stores/ui';
+  import { glassMenuOpen, commandPaletteOpen, historyOpen } from '../stores/ui';
+  import { formatShortcut } from '../lib/shortcuts';
   import { recent, recentExistence, markMissing, removeFromRecent, clearAllRecent } from '../stores/recent';
   import { readingProgress } from '../stores/reading-progress';
   import { orphanedAnnots, annots } from '../stores/annots';
@@ -207,6 +208,60 @@
   {#if open}
     <div class="popover glass" role="menu" in:unfold out:unfold={{ out: true }}>
       <button role="menuitem" class="item" onclick={handleOpen}>Open…</button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; void import('../lib/package').then((m) => m.openPackageViaDialog()); }}
+      >
+        Open a package…
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; void import('../lib/doc-actions').then((m) => m.newDocument()); }}
+      >
+        New document
+        <span class="shortcut" aria-hidden="true">{formatShortcut('Ctrl+N')}</span>
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; void import('../lib/doc-actions').then((m) => m.saveDocument()); }}
+      >
+        Save
+        <span class="shortcut" aria-hidden="true">{formatShortcut('Ctrl+S')}</span>
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; void import('../lib/doc-actions').then((m) => m.saveDocumentAs()); }}
+      >
+        Save as…
+        <span class="shortcut" aria-hidden="true">{formatShortcut('Ctrl+Shift+S')}</span>
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; historyOpen.update((v) => !v); }}
+      >
+        Version history
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; void import('../lib/package').then((m) => m.exportCurrentDocument()); }}
+      >
+        Export as package…
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; commandPaletteOpen.set(true); }}
+      >
+        Commands…
+        <span class="shortcut" aria-hidden="true">{formatShortcut('Ctrl+P')}</span>
+      </button>
+      <div class="separator" role="separator"></div>
       <button
         role="menuitem"
         class="item"

@@ -277,6 +277,23 @@ export const OPTIONS: OptionDef[] = [
     control: { type: 'slider', key: 'saveDebounceMs', min: 100, max: 2000, step: 50, format: (v) => `${(v / 1000).toFixed(v < 1000 ? 2 : 1)}s` },
     keywords: 'autosave sidecar',
   },
+  {
+    id: 'setting-autosave-edits', section: 'files', title: 'Save edits automatically', depiction: 'autosave',
+    get description() {
+      return `While editing, writes changes after a short pause. Every save is kept in the document's history, so an earlier version can always be restored. Off: changes are written with Save (${formatShortcut('Ctrl+S')}), when leaving edit mode, or when switching tabs.`;
+    },
+    control: { type: 'switch', key: 'autosaveEdits' },
+    keywords: 'autosave manual save history restore undo version',
+  },
+  {
+    id: 'setting-remd-open', section: 'files', title: 'When opening .remd files', depiction: 'remd-open',
+    description: 'A .remd package holds a document with its annotations and linked files. Beside: unpack a folder next to the package. App data: keep a private copy in remarkdown. Ask where: pick a folder each time.',
+    control: {
+      type: 'segmented', key: 'remdOpenMode',
+      options: [{ value: 'beside', label: 'Beside' }, { value: 'cache', label: 'App data' }, { value: 'ask', label: 'Ask where' }],
+    },
+    keywords: 'remd package unpack extract open share folder cache',
+  },
 
   // Annotations
   {

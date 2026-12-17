@@ -52,6 +52,14 @@ describe('installFileDropHandler', () => {
     expect(openPaths).toHaveBeenCalledWith(['/tmp/Notes.MARKDOWN']);
   });
 
+  it('also accepts dropped .remd packages', async () => {
+    await installFileDropHandler();
+    await registeredHandler!({
+      payload: { type: 'drop', paths: ['/tmp/notes.REMD'] },
+    });
+    expect(openPaths).toHaveBeenCalledWith(['/tmp/notes.REMD']);
+  });
+
   it('skips non-md paths and opens every dropped md file, in order', async () => {
     await installFileDropHandler();
     await registeredHandler!({

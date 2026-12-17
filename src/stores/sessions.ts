@@ -93,6 +93,15 @@ export interface DocSession {
   // The tab's colour, picked from its right-click menu. Kept in the session
   // file, by path, so it is there next launch. Null: no colour.
   color: string | null;
+  // A New Document that has no user-chosen path yet: its file lives in the
+  // app's drafts folder, so autosave can never touch a file of the user's.
+  // Cleared by Save As, which moves the tab to the chosen path.
+  isDraft: boolean;
+  // The Viewer registers these while it owns this tab's editor: cancel a
+  // debounced autosave (before an explicit Save / Save As), and flush any
+  // pending edit (autosave timer, or the manual-mode buffer) right now.
+  cancelPendingEdit: (() => void) | null;
+  flushPendingEdit: (() => void) | null;
 }
 
 let counter = 0;
@@ -139,6 +148,9 @@ export function createSession(): DocSession {
     pendingSidecarNotice: null,
     pendingPlace: null,
     color: null,
+    isDraft: false,
+    cancelPendingEdit: null,
+    flushPendingEdit: null,
   };
 }
 

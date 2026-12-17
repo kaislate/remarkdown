@@ -61,14 +61,14 @@ describe('GlassMenu', () => {
     render(GlassMenu);
     await user.click(screen.getByRole('button', { name: /menu/i }));
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /open/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Open…' })).toBeInTheDocument();
   });
 
   it('Open… hands off to openViaDialog', async () => {
     const user = userEvent.setup();
     render(GlassMenu);
     await user.click(screen.getByRole('button', { name: /menu/i }));
-    await user.click(screen.getByRole('menuitem', { name: /open…/i }));
+    await user.click(screen.getByRole('menuitem', { name: 'Open…' }));
     expect(openViaDialog).toHaveBeenCalledTimes(1);
   });
 });
@@ -271,7 +271,45 @@ describe('GlassMenu — recent file actions', () => {
   });
 });
 
-describe('GlassMenu — tabs', () => {
+describe('GlassMenu - document actions and Commands', () => {
+  it('shows New document, Save, Save as with their shortcuts', async () => {
+    const user = userEvent.setup();
+    render(GlassMenu);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const newItem = screen.getByRole('menuitem', { name: 'New document' });
+    const saveItem = screen.getByRole('menuitem', { name: 'Save' });
+    const saveAsItem = screen.getByRole('menuitem', { name: /Save as…/ });
+    expect(newItem.textContent).toContain('Ctrl+N');
+    expect(saveItem.textContent).toContain('Ctrl+S');
+    expect(saveAsItem.textContent).toContain('Ctrl+Shift+S');
+  });
+
+  it('has a visible Commands… Ctrl+P item that opens the command palette', async () => {
+    const { commandPaletteOpen } = await import('../../src/stores/ui');
+    const { get } = await import('svelte/store');
+    commandPaletteOpen.set(false);
+    const user = userEvent.setup();
+    render(GlassMenu);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const item = screen.getByRole('menuitem', { name: /Commands…/ });
+    expect(item.textContent).toContain('Ctrl+P');
+    await user.click(item);
+    expect(get(commandPaletteOpen)).toBe(true);
+  });
+
+  it('Version history toggles the history panel', async () => {
+    const { historyOpen } = await import('../../src/stores/ui');
+    const { get } = await import('svelte/store');
+    historyOpen.set(false);
+    const user = userEvent.setup();
+    render(GlassMenu);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(screen.getByRole('menuitem', { name: /Version history/ }));
+    expect(get(historyOpen)).toBe(true);
+  });
+});
+
+describe('GlassMenu - tabs', () => {
   it('has "Hide tabs" with its shortcut, which flips to "Show tabs"', async () => {
     const { settings, resetSettings } = await import('../../src/stores/settings');
     const { get } = await import('svelte/store');

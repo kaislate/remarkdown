@@ -219,7 +219,10 @@ function nearestUnloadedTab(): DocSession | null {
 
 function currentSnapshot(): string {
   const list = get(sessions);
-  const withDocs = list.filter((s) => sessionPath(s) !== null);
+  // A New Document draft lives in the app's drafts folder until Save As:
+  // it is not a saved tab and must not come back as one (a normal tab on
+  // that path would overwrite the draft in the app's own data folder).
+  const withDocs = list.filter((s) => sessionPath(s) !== null && !s.isDraft);
   const tabs = withDocs.map((s) => sessionPath(s)!);
   const active = Math.max(0, withDocs.indexOf(get(activeSession)));
   const colors: Record<string, string> = {};

@@ -23,8 +23,16 @@ import { openModal, closeModal, activeModal } from '../stores/modals';
 import { addToast } from '../stores/toasts';
 import { writeDocument, checkPathsExist } from './tauri-api';
 import { openPaths } from './open-files';
+import { recordVersion, type VersionSource } from './remd-api';
 
 export type ConflictChoice = 'keep' | 'theirs' | 'copy';
+
+// History snapshots are a convenience on top of the file write: a failure to
+// record one (disk full, history folder is a link, no Tauri host in tests)
+// must never fail the save itself.
+function recordHistory(path: string, markdown: string, source: VersionSource, label?: string): void {
+  void recordVersion(path, markdown, source, label).catch(() => {});
+}
 
 function isConflict(err: unknown): boolean {
   return !!err && typeof err === 'object' && 'Conflict' in err;
@@ -32,8 +40,13 @@ function isConflict(err: unknown): boolean {
 
 // Queue a save of `markdown` to `path` for this tab. Resolves when this save
 // (and every earlier one for the tab) has finished.
-export function saveEditedMarkdown(session: DocSession, path: string, markdown: string): Promise<void> {
-  const run = session.saveChain.then(() => saveNow(session, path, markdown));
+export function saveEditedMarkdown(
+  session: DocSession,
+  path: string,
+  markdown: string,
+  source: VersionSource = 'autosave',
+): Promise<void> {
+  const run = session.saveChain.then(() => saveNow(session, path, markdown, source));
   session.saveChain = run.catch(() => undefined);
   return run;
 }
@@ -43,7 +56,7 @@ export function savesSettled(session: DocSession): Promise<void> {
   return session.saveChain;
 }
 
-async function saveNow(session: DocSession, path: string, markdown: string): Promise<void> {
+async function saveNow(session: DocSession, path: string, markdown: string, source: VersionSource): Promise<void> {
   // "Use the other version" is reloading this tab: a debounced save that
   // flushes meanwhile carries the edits the user just chose to discard.
   if (session.discardPendingEdits) return;
@@ -56,6 +69,7 @@ async function saveNow(session: DocSession, path: string, markdown: string): Pro
   }
   try {
     session.diskSha = await writeDocument(path, markdown, session.diskSha);
+    if (!session.isDraft) recordHistory(path, markdown, source);
   } catch (err) {
     if (isConflict(err)) {
       session.editConflict = { path, markdown };
@@ -94,6 +108,7 @@ export async function resolveEditConflict(session: DocSession, choice: ConflictC
     if (choice === 'keep') {
       try {
         session.diskSha = await writeDocument(conflict.path, conflict.markdown, null);
+        if (!session.isDraft) recordHistory(conflict.path, conflict.markdown, 'manual', 'kept my changes');
         session.editConflict = null;
         session.editedMarkdown = get(session.editMode) ? conflict.markdown : null;
         // Not editing any more (they pressed Done before deciding): show

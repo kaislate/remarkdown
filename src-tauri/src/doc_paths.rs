@@ -24,6 +24,38 @@ pub const DOCUMENT_EXTS: [&str; 6] = ["md", "markdown", "mkd", "mdown", "mkdn", 
 /// associations, and default_app.rs on Windows): the first two above.
 pub const EXTS: [&str; 2] = ["md", "markdown"];
 
+/// The single-file package extension: a document with its annotations and
+/// linked files (src-tauri/src/bundle.rs).
+pub const PACKAGE_EXT: &str = "remd";
+
+/// True for an absolute path to a `.remd` package, in any case.
+pub fn is_package_path(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(p)) = path.components().next() {
+        use std::path::Prefix::{DeviceNS, Verbatim, VerbatimUNC, UNC};
+        match p.kind() {
+            DeviceNS(_) | Verbatim(_) => return false,
+            UNC(server, _) | VerbatimUNC(server, _) if server == "?" || server == "." => return false,
+            UNC(_, share) | VerbatimUNC(_, share)
+                if ["pipe", "mailslot", "IPC$"].iter().any(|s| share.eq_ignore_ascii_case(s)) =>
+            {
+                return false
+            }
+            _ => {}
+        }
+    }
+    path.file_name().is_some_and(|n| {
+        let name = n.to_string_lossy().to_ascii_lowercase();
+        if cfg!(windows) && name.contains(':') {
+            return false;
+        }
+        name.ends_with(&format!(".{PACKAGE_EXT}"))
+    })
+}
+
 /// True for an absolute path to a file remarkdown opens: one ending in a
 /// document extension, in any case. A relative path would resolve against
 /// the app's working directory, which the frontend never means.
@@ -351,7 +383,10 @@ mod tests {
             .iter()
             .flat_map(|a| a["ext"].as_array().unwrap().iter().map(|e| e.as_str().unwrap()))
             .collect();
-        assert_eq!(assoc, EXTS);
+        let mut expected: Vec<&str> = EXTS.to_vec();
+        expected.push(PACKAGE_EXT);
+        assert_eq!(assoc, expected);
         assert!(DOCUMENT_EXTS.starts_with(&EXTS));
+        assert!(!DOCUMENT_EXTS.contains(&PACKAGE_EXT));
     }
 }

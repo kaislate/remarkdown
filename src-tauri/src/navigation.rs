@@ -85,6 +85,12 @@ pub fn lock_to_app<'a, R: Runtime, M: Manager<R>>(
 ) -> WebviewWindowBuilder<'a, R, M> {
     #[cfg(windows)]
     let builder = builder.additional_browser_args(WEBVIEW2_ARGS);
+    // WebView2's own accelerators take Ctrl+P (Print), Ctrl+F (find),
+    // Ctrl+R/F5 and friends before the page sees them. The app has its own
+    // command palette on Ctrl+P, its own find bar, and no print dialog; the
+    // page is the only place these keys should go. (Unsupported elsewhere,
+    // where the browser has no such accelerators.)
+    let builder = builder.browser_accelerator_keys(false);
     builder
         .on_navigation(move |url| is_app_url(url, dev_url.as_ref()))
         // wry already refuses these when no handler is set; saying so here
