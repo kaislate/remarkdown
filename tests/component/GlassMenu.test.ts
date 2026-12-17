@@ -36,6 +36,10 @@ vi.mock('../../src/stores/toasts', () => ({
   addToast: vi.fn(),
 }));
 
+vi.mock('../../src/lib/remd-api', () => ({
+  listVersions: vi.fn(async () => []),
+}));
+
 import { openFileDialog } from '../../src/lib/tauri-api';
 import { openPaths, openViaDialog } from '../../src/lib/open-files';
 import { recordRecent, recentExistence } from '../../src/stores/recent';
@@ -306,6 +310,30 @@ describe('GlassMenu - document actions and Commands', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     await user.click(screen.getByRole('menuitem', { name: /Version history/ }));
     expect(get(historyOpen)).toBe(true);
+  });
+
+  it('Version history says how many versions the shown document has kept', async () => {
+    const { listVersions } = await import('../../src/lib/remd-api');
+    const { activeSession } = await import('../../src/stores/sessions');
+    const { get } = await import('svelte/store');
+    const session = get(activeSession);
+    session.doc.set({ path: '/notes/a.md', dir: '/notes', sha256: 'x', bytes: 1, markdown: '', html: '', plaintext: '', blocks: [], sidecarRaw: null });
+    vi.mocked(listVersions).mockResolvedValueOnce([{}, {}, {}] as never);
+    const user = userEvent.setup();
+    render(GlassMenu);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(await screen.findByTestId('history-count')).toHaveTextContent('3 saved');
+    expect(listVersions).toHaveBeenCalledWith('/notes/a.md');
+
+    // A draft has no history yet: no count, and nothing asked.
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    session.isDraft = true;
+    vi.mocked(listVersions).mockClear();
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.queryByTestId('history-count')).toBeNull();
+    expect(listVersions).not.toHaveBeenCalled();
+    session.isDraft = false;
+    session.doc.set(null);
   });
 });
 

@@ -235,6 +235,13 @@
     <rect x="18" y="29" width="30" height="5" rx="1" class="hlmark" style:--c={'rgba(255,210,90,.6)'} />
     <g class="saved"><circle cx="88" cy="45" r="8" class="okring" /><path d="M84 45 l3 3 l5 -6" class="ok" /></g>
 
+  {:else if name === 'history'}
+    <path d="M30 14 V58" class="hand" />
+    {#each [18, 36, 54] as y, i (y)}
+      <circle cx="30" cy={y} r="4" class={i === 0 ? 'remark' : 'bullet'} />
+      <rect x="42" y={y - 1.5} width={[48, 38, 44][i]} height="3" rx="1.5" class="ln" class:ctx={i === 0} />
+    {/each}
+
   {:else if name === 'tools'}
     <rect x="22" y="14" width="68" height="3" rx="1.5" class="ln" /><rect x="22" y="22" width="56" height="3" rx="1.5" class="ln" /><rect x="22" y="30" width="62" height="3" rx="1.5" class="ln" />
     <g class="rail" class:off={bool(value)}><rect x="30" y="46" width="52" height="14" rx="7" class="railbg" />

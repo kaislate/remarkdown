@@ -7,8 +7,9 @@
 // comes instead and counts this version as seen.
 
 import type { Settings } from './settings-schema';
+import { formatShortcut } from './shortcuts';
 
-export const WHATS_NEW_VERSION = '0.9.3';
+export const WHATS_NEW_VERSION = '0.10.0';
 
 export interface WhatsNewPage {
   id: string;
@@ -25,18 +26,26 @@ export interface WhatsNewPage {
 export function whatsNewPages(): WhatsNewPage[] {
   return [
     {
-      id: 'notes-for-ai',
-      title: 'Notes an assistant can read and answer',
+      id: 'new-save',
+      title: 'New, Save and Save As',
       body:
-        'Your marks now say where they are in the file, and keep an author, status, tags or a reply if a tool adds them - nothing is dropped on save. Copy for AI (right-click) hands a passage, its place and its notes to any assistant as one prompt, and the re.marks panel can export the whole set as a review file and read one back.',
-      depiction: 'marginalia',
+        `Start a page from the menu or with ${formatShortcut('Ctrl+N')}. It is kept safe in remarkdown until you choose a name and a place with Save (${formatShortcut('Ctrl+S')}) or Save As (${formatShortcut('Ctrl+Shift+S')}) - and if the app closes first, it opens again next time. Prefer to save by hand? Turn off "Save edits automatically" in Settings.`,
+      depiction: 'autosave',
     },
     {
-      id: 'cli-mcp',
-      title: 'A command line, and an MCP server',
+      id: 'history',
+      title: 'A history of every document',
       body:
-        'The console build (Settings → About → Command-line & AI tools) runs remarkdown-cli --annotations notes.md to list what is marked, and --mcp to let an AI IDE session read and answer your notes through the Model Context Protocol. It is downloaded from this release and signature-checked before it is saved.',
-      depiction: 'updates',
+        "Saves are kept in the document's history - all the recent ones, then one a day for a month, and any you pin for good. Menu → Version history shows them as a timeline: see what changed and bring an earlier version back. What was there before is kept too, so going back can be undone.",
+      depiction: 'history',
+    },
+    {
+      id: 'packages',
+      title: 'Share a document with everything it needs',
+      body:
+        'Menu → Export as package… puts the document, its annotations, its pictures and the notes it embeds into one .remd file. Opening one unpacks it beside the package, into remarkdown, or wherever you choose (Settings → Files), and every link still works.',
+      example: 'Trip notes.remd',
+      depiction: 'remd-open',
     },
   ];
 }
@@ -45,7 +54,7 @@ export const WHATS_NEW_PAGES = whatsNewPages();
 
 // The rest of this version, in a line, under the last page.
 export const ALSO_NEW =
-  'Also in 0.9.3: annotations are never overwritten quietly when another program changes them, and the Rust dependencies were updated past their advisories.';
+  `Also in 0.10.0: Commands… (${formatShortcut('Ctrl+P')}) reaches every action by name, and opening a .remd package checks every file it holds before anything is written.`;
 
 // -1, 0 or 1, comparing dotted version numbers part by part ("v" ignored,
 // missing parts are 0, an empty version is older than any other).

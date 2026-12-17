@@ -23,6 +23,18 @@ function hashBytes(bytes: Uint8Array): string {
   return (h >>> 0).toString(16).padStart(64, '0');
 }
 
+const DRAFTS = '/appdata/drafts';
+
+function seedDoc(path: string, markdown: string): void {
+  const bytes = new TextEncoder().encode(markdown);
+  localStorage.setItem(docKey(path), JSON.stringify({
+    markdown,
+    sidecar_raw: null,
+    sha256: hashBytes(bytes),
+    bytes: bytes.length,
+  }));
+}
+
 function getDoc(path: string): Doc | null {
   const raw = localStorage.getItem(docKey(path));
   return raw ? (JSON.parse(raw) as Doc) : null;
@@ -173,6 +185,86 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
     case 'startup_trace':
       // Tracing is off unless REMARKDOWN_STARTUP_TRACE is set for the real app.
       return;
+    // New Document drafts (doc-actions.ts): plain documents under a fake
+    // app-data folder, created empty like the real command does.
+    case 'new_draft_path': {
+      for (let n = 1; ; n++) {
+        const path = `${DRAFTS}/${n === 1 ? 'Untitled.md' : `Untitled ${n}.md`}`;
+        if (getDoc(path)) continue;
+        seedDoc(path, '');
+        return path;
+      }
+    }
+    case 'list_drafts': {
+      const found: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith(docKey(`${DRAFTS}/`))) continue;
+        const path = k.slice(docKey('').length);
+        if (getDoc(path)!.markdown.trim() === '') continue;
+        found.push(path);
+      }
+      return found;
+    }
+    case 'discard_draft': {
+      const path = args?.path as string;
+      if (!path.startsWith(`${DRAFTS}/`)) throw { Io: `${path} is not a draft` };
+      localStorage.removeItem(docKey(path));
+      localStorage.removeItem(sidecarKey(path));
+      return;
+    }
+    case 'save_file_dialog': {
+      (window as any).__E2E_SAVE_DIALOG_ARGS__ = args;
+      return (window as any).__E2E_SAVE_PATH__ ?? null;
+    }
+    // Version history: kept in memory for the page's life.
+    case 'record_version': {
+      const path = args?.path as string;
+      const markdown = args?.markdown as string;
+      const versions = (window as any).__E2E_VERSIONS__ ?? {};
+      const list = versions[path] ?? [];
+      const bytes = new TextEncoder().encode(markdown);
+      const sha256 = hashBytes(bytes);
+      if (list[0]?.sha256 === sha256) return list[0];
+      const now = Date.now();
+      const v = {
+        id: `v${now}-${list.length}`, sha256, bytes: bytes.length, savedAt: new Date(now).toISOString(),
+        savedAtMs: now, source: args?.source, label: args?.label ?? undefined, pinned: false,
+      };
+      versions[path] = [v, ...list];
+      (window as any).__E2E_VERSIONS__ = versions;
+      return v;
+    }
+    case 'list_versions':
+      return ((window as any).__E2E_VERSIONS__ ?? {})[args?.path as string] ?? [];
+    // .remd packages: the "package" is the document's text, stored under
+    // the package's path; unpacking writes it into <name>.remarkdown/.
+    case 'export_package': {
+      const docPath = args?.docPath as string;
+      const destPath = args?.destPath as string;
+      const doc = getDoc(docPath);
+      if (!doc) throw { Io: `File not found: ${docPath}` };
+      const main = docPath.split(/[\\/]/).pop()!;
+      localStorage.setItem(`rmd-pkg::${destPath}`, JSON.stringify({ main, markdown: doc.markdown }));
+      return {
+        packagePath: destPath, title: main.replace(/\.md$/i, ''), main, fileCount: 1, notes: 0, assets: 0,
+        bytes: doc.bytes, sidecarIncluded: false, skipped: [],
+      };
+    }
+    case 'unpack_package': {
+      const packagePath = args?.packagePath as string;
+      const raw = localStorage.getItem(`rmd-pkg::${packagePath}`);
+      if (!raw) throw { Io: 'not a remarkdown package' };
+      const { main, markdown } = JSON.parse(raw) as { main: string; markdown: string };
+      const parent = packagePath.split(/[\\/]/).slice(0, -1).join('/');
+      const stem = packagePath.split(/[\\/]/).pop()!.replace(/\.remd$/i, '');
+      const folder = `${args?.mode === 'folder' ? args?.folder : parent}/${stem}.remarkdown`;
+      seedDoc(`${folder}/${main}`, markdown);
+      (window as any).__E2E_UNPACKS__ = [...((window as any).__E2E_UNPACKS__ ?? []), { packagePath, mode: args?.mode }];
+      return { mainPath: `${folder}/${main}`, folder, title: stem, fileCount: 1, packagePath, fromCache: false };
+    }
+    case 'open_package_dialog':
+      return (window as any).__E2E_PACKAGE_PICK__ ?? null;
     case 'backup_corrupt_sidecar': {
       const path = args?.mdPath as string;
       const raw = localStorage.getItem(sidecarKey(path));
@@ -191,15 +283,7 @@ export function convertFileSrc(path: string): string {
 }
 
 // Test-only helpers exposed on `window` so Playwright can drive state.
-(window as any).__E2E_SEED_DOC__ = (path: string, markdown: string) => {
-  const bytes = new TextEncoder().encode(markdown);
-  localStorage.setItem(docKey(path), JSON.stringify({
-    markdown,
-    sidecar_raw: null,
-    sha256: hashBytes(bytes),
-    bytes: bytes.length,
-  }));
-};
+(window as any).__E2E_SEED_DOC__ = seedDoc;
 (window as any).__E2E_SET_DIALOG_PATH__ = (path: string | null) => {
   (window as any).__E2E_DIALOG_PATH__ = path;
 };
