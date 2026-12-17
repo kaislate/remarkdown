@@ -11,6 +11,8 @@ vi.mock('../../src/lib/remd-api', () => ({
   newDraftPath: vi.fn(async () => `/appdata/drafts/Untitled-${++draftCount}.md`),
   recordVersion: vi.fn(async () => ({})),
   saveFileDialog: vi.fn(async () => null),
+  listDrafts: vi.fn(async () => []),
+  discardDraft: vi.fn(async () => {}),
 }));
 
 vi.mock('../../src/lib/edit-save', () => ({
@@ -48,13 +50,13 @@ vi.mock('../../src/stores/toasts', () => ({ addToast: vi.fn() }));
 vi.mock('../../src/stores/recent', () => ({ recordRecent: vi.fn(async () => {}) }));
 
 import { writeDocument } from '../../src/lib/tauri-api';
-import { recordVersion, saveFileDialog } from '../../src/lib/remd-api';
+import { discardDraft, listDrafts, recordVersion, saveFileDialog } from '../../src/lib/remd-api';
 import { saveEditedMarkdown, savesSettled } from '../../src/lib/edit-save';
 import { loadIntoSession } from '../../src/stores/doc';
 import { addToast } from '../../src/stores/toasts';
 import { recordRecent } from '../../src/stores/recent';
 import { activeSession, resetSessionsForTests, sessions } from '../../src/stores/sessions';
-import { newDocument, saveDocument, saveDocumentAs } from '../../src/lib/doc-actions';
+import { newDocument, recoverDrafts, saveDocument, saveDocumentAs } from '../../src/lib/doc-actions';
 
 function docState(path: string, markdown = '') {
   return {
@@ -75,6 +77,7 @@ beforeEach(() => {
   draftCount = 0;
   vi.clearAllMocks();
   vi.mocked(saveFileDialog).mockResolvedValue(null);
+  vi.mocked(listDrafts).mockResolvedValue([]);
 });
 
 describe('newDocument', () => {
@@ -114,6 +117,16 @@ describe('saveDocumentAs', () => {
     expect(session!.isDraft).toBe(false);
     expect(get(session!.doc)?.path).toBe('/notes/Plan.md');
     expect(get(activeSession)).toBe(session);
+    // The work is in Plan.md now: the draft file goes.
+    expect(discardDraft).toHaveBeenCalledWith('/appdata/drafts/Untitled-1.md');
+  });
+
+  it('never discards a named document it was saved from', async () => {
+    const session = get(activeSession);
+    session.doc.set(docState('/notes/a.md', 'text'));
+    vi.mocked(saveFileDialog).mockResolvedValue('/notes/b.md');
+    expect(await saveDocumentAs(session)).toBe(true);
+    expect(discardDraft).not.toHaveBeenCalled();
   });
 
   it('leaves the draft alone when the save dialog is cancelled', async () => {
@@ -123,6 +136,7 @@ describe('saveDocumentAs', () => {
     expect(writeDocument).not.toHaveBeenCalled();
     expect(session!.isDraft).toBe(true);
     expect(get(session!.doc)?.path).toBe('/appdata/drafts/Untitled-1.md');
+    expect(discardDraft).not.toHaveBeenCalled();
   });
 
   it('appends .md when the chosen path has no markdown extension', async () => {
@@ -161,5 +175,41 @@ describe('saveDocument', () => {
     session.editConflict = { path: '/notes/a.md', markdown: 'mine' };
     expect(await saveDocument(session)).toBe(false);
     expect(saveEditedMarkdown).not.toHaveBeenCalled();
+  });
+});
+
+describe('recoverDrafts', () => {
+  it('reopens drafts left from last time as draft tabs, without switching away', async () => {
+    const shown = get(activeSession);
+    shown.doc.set(docState('/notes/a.md', 'text'));
+    vi.mocked(listDrafts).mockResolvedValue(['/appdata/drafts/Untitled.md', '/appdata/drafts/Untitled 2.md']);
+
+    expect(await recoverDrafts()).toBe(2);
+    const list = get(sessions);
+    expect(list).toHaveLength(3);
+    expect(get(activeSession)).toBe(shown);
+    const drafts = list.filter((s) => s.isDraft);
+    expect(drafts.map((s) => get(s.doc)?.path).sort()).toEqual([
+      '/appdata/drafts/Untitled 2.md',
+      '/appdata/drafts/Untitled.md',
+    ]);
+    expect(recordVersion).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ persistent: true }));
+  });
+
+  it('uses the empty start tab, and skips a draft already open', async () => {
+    vi.mocked(listDrafts).mockResolvedValue(['/appdata/drafts/Untitled.md']);
+    expect(await recoverDrafts()).toBe(1);
+    expect(get(sessions)).toHaveLength(1);
+    expect(get(activeSession).isDraft).toBe(true);
+    expect(await recoverDrafts()).toBe(0);
+    expect(get(sessions)).toHaveLength(1);
+  });
+
+  it('says nothing when there is nothing to recover, or the list fails', async () => {
+    expect(await recoverDrafts()).toBe(0);
+    vi.mocked(listDrafts).mockRejectedValueOnce(new Error('no app data'));
+    expect(await recoverDrafts()).toBe(0);
+    expect(addToast).not.toHaveBeenCalled();
   });
 });

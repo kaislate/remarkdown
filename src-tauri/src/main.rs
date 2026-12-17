@@ -192,6 +192,8 @@ fn main() {
             commands::unpack_package,
             commands::open_package_dialog,
             commands::new_draft_path,
+            commands::list_drafts,
+            commands::discard_draft,
             commands::create_document_if_missing,
             commands::push_recent,
             commands::list_recent,

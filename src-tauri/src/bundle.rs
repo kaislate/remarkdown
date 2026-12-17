@@ -44,7 +44,11 @@ pub const UNPACK_SUFFIX: &str = ".remarkdown";
 const MANIFEST_LIMIT: u64 = 8 * 1024 * 1024;
 const ASSET_LIMIT: u64 = 128 * 1024 * 1024;
 const PACKAGE_FILE_LIMIT: u64 = 256 * 1024 * 1024;
+#[cfg(not(test))]
 const PACKAGE_TOTAL_LIMIT: u64 = 512 * 1024 * 1024;
+// Small in tests, so the over-the-limit package is cheap to build.
+#[cfg(test)]
+const PACKAGE_TOTAL_LIMIT: u64 = 8 * 1024 * 1024;
 const MAX_PACKAGE_FILES: usize = 1000;
 const MAX_EMBEDDED_NOTES: usize = 100;
 const MAX_ENTRIES: usize = 4096;
@@ -174,6 +178,11 @@ fn validate_rel(raw: &str) -> Result<String, CommandError> {
     if raw.contains('\\') || raw.contains(':') || raw.chars().any(|c| c.is_control()) {
         return bad("not a plain relative path");
     }
+    // Characters Windows refuses in a file name: a package must unpack the
+    // same on every OS.
+    if raw.chars().any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*')) {
+        return bad("has a character Windows does not allow in a file name");
+    }
     for part in raw.split('/') {
         if part.is_empty() || part == "." || part == ".." {
             return bad("has an empty or parent part");
@@ -181,8 +190,26 @@ fn validate_rel(raw: &str) -> Result<String, CommandError> {
         if part.ends_with('.') || part.ends_with(' ') {
             return bad("a part ends with a dot or space");
         }
+        if is_windows_device_name(part) {
+            return bad("a part is a Windows device name");
+        }
     }
     Ok(raw.to_string())
+}
+
+/// `CON`, `nul.png`, `COM1.txt`, `lpt9`...: Windows opens the device, not a
+/// file, whatever the extension (writing `NUL` would silently drop the data).
+fn is_windows_device_name(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_uppercase();
+    match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => {
+            let b = stem.as_bytes();
+            b.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && b[3].is_ascii_digit()
+        }
+    }
 }
 
 // ── Reading what a document points at ──────────────────────────────────────
@@ -236,11 +263,9 @@ fn read_inline_dest(s: &str) -> (&str, &str) {
                 }
                 depth -= 1;
             }
-            c if c.is_whitespace() => {
-                if depth == 0 {
-                    end = i;
-                    break;
-                }
+            c if c.is_whitespace() && depth == 0 => {
+                end = i;
+                break;
             }
             _ => {}
         }
@@ -272,10 +297,8 @@ fn collect_targets(markdown: &str) -> Targets {
             .next()
             .unwrap_or("")
             .trim();
-        if !target.is_empty() {
-            if before == b'!' {
-                out.embeds.push(target.to_string());
-            }
+        if !target.is_empty() && before == b'!' {
+            out.embeds.push(target.to_string());
         }
         from = start + j + 2;
     }
@@ -411,14 +434,14 @@ fn lookup_note_by_name(name: &str, from: &Path, doc_dir: &Path, files: &[PathBuf
         let rel_lower = rel.to_ascii_lowercase();
         let fname = file.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let is_near = file.parent() == Some(same_dir);
-        if candidates.iter().any(|c| *c == rel_lower) {
+        if candidates.contains(&rel_lower) {
             if is_near {
                 near_rel.get_or_insert_with(|| file.clone());
             } else {
                 by_rel.get_or_insert_with(|| file.clone());
             }
         }
-        if candidates.iter().any(|c| *c == fname) {
+        if candidates.contains(&fname) {
             if is_near {
                 near_name.get_or_insert_with(|| file.clone());
             } else {
@@ -440,7 +463,7 @@ fn resolve_note_target(doc_dir: &Path, note: &Path, rel: &str) -> Option<PathBuf
 
 fn lookup_file_by_name(name: &str, doc_dir: &Path, files: &[PathBuf]) -> Option<PathBuf> {
     let lower = name.replace('\\', "/").to_ascii_lowercase();
-    let direct = join_inside(doc_dir, &name)?;
+    let direct = join_inside(doc_dir, name)?;
     if direct.is_file() {
         return Some(direct);
     }
@@ -475,6 +498,12 @@ impl Collector {
             self.skip(label);
             return false;
         };
+        // A name the importer refuses (a Windows device name, `a:b.png` on
+        // Linux) would make the whole package unopenable: leave it out.
+        if validate_rel(&rel).is_err() {
+            self.skip(label);
+            return false;
+        }
         if let Some(existing) = self.included.get_mut(&rel) {
             // A document already included as an asset keeps the better role.
             if existing.role != "document" && existing.role != "note" && role == "document" {
@@ -600,6 +629,9 @@ fn build_package(doc_path: &Path) -> Result<(Manifest, Vec<u8>, ExportResult), C
     };
     let main_rel = rel_posix(&doc_dir, &doc_path)
         .ok_or_else(|| CommandError::Io("the document is not in its own folder".into()))?;
+    validate_rel(&main_rel).map_err(|_| {
+        CommandError::Io("the document's name can't be opened on every computer; rename it to package it".into())
+    })?;
     let title = doc_path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -793,6 +825,10 @@ fn read_manifest(pkg: &Path) -> Result<Manifest, CommandError> {
     let mut manifest_bytes: Option<Vec<u8>> = None;
     let mut content_names: HashSet<String> = HashSet::new();
     let mut count = 0usize;
+    // What the entries' headers say they hold, all together. Each one is
+    // decompressed (if only to skip it), so a package of many large entries
+    // is refused before it is read through, not after.
+    let mut declared: u64 = 0;
     for entry in entries {
         let mut entry = entry.map_err(|e| pkg_err(format!("damaged package: {e}")))?;
         count += 1;
@@ -811,6 +847,10 @@ fn read_manifest(pkg: &Path) -> Result<Manifest, CommandError> {
         }
         if entry.size() > PACKAGE_FILE_LIMIT {
             return Err(pkg_err(format!("{raw} in the package is too large")));
+        }
+        declared = declared.saturating_add(entry.size());
+        if declared > PACKAGE_TOTAL_LIMIT + MANIFEST_LIMIT {
+            return Err(pkg_err("the package is too large to unpack (over 512 MB)"));
         }
         if raw == "manifest.json" {
             if manifest_bytes.is_some() {
@@ -1349,5 +1389,82 @@ mod tests {
         assert!(validate_rel("C:x").is_err());
         assert!(validate_rel("a//b").is_err());
         assert!(validate_rel("dir./x").is_err());
+        for bad in ["CON", "nul.png", "img/aux.jpg", "COM1.txt", "lpt9", "con .md", "a?.png", "b*.md", "c|d", "e\"f"] {
+            assert!(validate_rel(bad).is_err(), "{bad} should be refused");
+        }
+        for ok in ["console.md", "com10.txt", "lpt.png", "nully.md", "auxiliary/x.png", "com.md"] {
+            assert!(validate_rel(ok).is_ok(), "{ok} should be accepted");
+        }
+    }
+
+    fn raw_package(root: &Path, entries: &[(&str, u64)]) -> PathBuf {
+        let mut tar_bytes = Vec::new();
+        {
+            let gz = GzBuilder::new().write(&mut tar_bytes, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(gz);
+            let manifest = r#"{"format":"remarkdown/package/v1","title":"x","main":"a.md","createdAt":"","generator":"t","files":[]}"#;
+            let mut header = tar::Header::new_gnu();
+            header.set_size(manifest.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, "manifest.json", manifest.as_bytes()).unwrap();
+            for (name, size) in entries {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(*size);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder.append_data(&mut header, name, std::io::repeat(0).take(*size)).unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let pkg = root.join("bomb.remd");
+        fs::write(&pkg, &tar_bytes).unwrap();
+        pkg
+    }
+
+    #[test]
+    fn a_package_whose_entries_add_up_past_the_limit_is_refused_early() {
+        let dir = tempdir().unwrap();
+        // Three entries under the per-file cap that together pass the total
+        // (with the manifest's allowance).
+        let size = (PACKAGE_TOTAL_LIMIT + MANIFEST_LIMIT) / 3 + 1;
+        assert!(size < PACKAGE_FILE_LIMIT);
+        let pkg = raw_package(dir.path(), &[("content/a.bin", size), ("content/b.bin", size), ("content/c.bin", size)]);
+        let err = match read_manifest(&pkg) {
+            Err(CommandError::Io(msg)) => msg,
+            other => panic!("expected a refusal, got {:?}", other.map(|m| m.main)),
+        };
+        assert!(err.contains("too large"), "{err}");
+    }
+
+    #[test]
+    fn a_package_naming_a_windows_device_is_refused() {
+        let dir = tempdir().unwrap();
+        let pkg = raw_package(dir.path(), &[("content/NUL.png", 4)]);
+        assert!(read_manifest(&pkg).is_err());
+    }
+
+    // Only Unix lets a file be named like this; Windows can't make one.
+    #[cfg(unix)]
+    #[test]
+    fn export_leaves_out_a_file_the_importer_would_refuse() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        write(root, "notes.md", b"![ok](ok.png)
+![bad](<a:b.png>)
+![dev](nul.png)
+");
+        write(root, "ok.png", b"ok");
+        write(root, "a:b.png", b"bad");
+        write(root, "nul.png", b"dev");
+        let pkg = root.join("notes.remd");
+        let res = export(&root.join("notes.md").to_string_lossy(), &pkg);
+        let manifest = manifest_of(&pkg).unwrap();
+        let paths: Vec<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"ok.png"));
+        assert!(!paths.contains(&"a:b.png") && !paths.contains(&"nul.png"), "{paths:?}");
+        assert!(res.skipped.len() >= 2, "{:?}", res.skipped);
+        // And what was packaged opens.
+        unpack_package_blocking(pkg.to_string_lossy().into_owned(), "beside".into(), None, None).unwrap();
     }
 }
