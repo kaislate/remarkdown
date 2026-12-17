@@ -50,6 +50,7 @@ An adversarial review of the new features found no critical or high-severity iss
 - Save As now keeps the document's annotations; before, the new file opened without them.
 - Save As for a new document opens where the system would, not in remarkdown's own folder.
 - **Version history** opened from the menu or the saving guide now stays open; the click that opened it used to close it again.
+- **Menus are frosted glass again on Windows.** Since 0.9.2 the main menu, the contents, the right-click menu, the Find bar, the minimap and the margin notes had lost their blur on Windows and looked almost clear. Commands…, the quick switcher and vault search are frosted the same way now too.
 - CI: clippy warnings from the new package code, and a timing-sensitive diagram test that could fail on slow Windows runners.
 
 ---

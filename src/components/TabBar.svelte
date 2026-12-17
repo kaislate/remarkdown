@@ -769,8 +769,8 @@
     /* Solid enough to read the tab names over by their bottom edge (y=34),
        then fading out over the next ~25px. */
     background: color-mix(in srgb, var(--bg-0) 92%, transparent);
-    backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent);
     mask-image: linear-gradient(to bottom, #000 58%, transparent);
     opacity: 0;

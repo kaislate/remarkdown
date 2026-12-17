@@ -21,6 +21,11 @@
   border-radius: 12px;
   border: 1px solid var(--glass-border);
   background: color-mix(in srgb, var(--bg-1) 96%, transparent);
+  /* Frosted like the menus. The prefixed line must come first: Lightning
+     CSS (Vite's CSS minifier) keeps only the last of the pair, and
+     WebView2 (Chromium) ignores the -webkit- one. */
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   font-family: var(--font-sans);
