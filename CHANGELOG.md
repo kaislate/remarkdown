@@ -4,9 +4,9 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
-## 0.10.0 — 🗂️ Your documents, kept safe
+## 0.9.4 — 🗂️ Your documents, kept safe
 
-*Released 2026-12-17 · [v0.10.0](https://github.com/kaislate/remarkdown/releases/tag/v0.10.0)*
+*Released 2026-12-17 · [v0.9.4](https://github.com/kaislate/remarkdown/releases/tag/v0.9.4)*
 
 **Start a document, save it where you like, look back at any earlier version, and send it with everything it needs.** A stable release.
 

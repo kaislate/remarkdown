@@ -1,6 +1,6 @@
 import { test, expect } from './support/test';
 
-// Updating to 0.10.0: people who already use remarkdown get a short walk
+// Updating to 0.9.4: people who already use remarkdown get a short walk
 // through what's new, once. A new install gets the first-run setup instead.
 
 const TITLE = /What's new in remarkdown/;
@@ -24,7 +24,7 @@ test('someone updating sees what is new, once', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Got it' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('rmd-settings') ?? '{}'))).toMatchObject({
-    whatsNewSeen: '0.10.0',
+    whatsNewSeen: '0.9.4',
   });
   await page.reload();
   await page.waitForTimeout(500);

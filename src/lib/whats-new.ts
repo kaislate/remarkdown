@@ -9,7 +9,7 @@
 import type { Settings } from './settings-schema';
 import { formatShortcut } from './shortcuts';
 
-export const WHATS_NEW_VERSION = '0.10.0';
+export const WHATS_NEW_VERSION = '0.9.4';
 
 export interface WhatsNewPage {
   id: string;
@@ -54,7 +54,7 @@ export const WHATS_NEW_PAGES = whatsNewPages();
 
 // The rest of this version, in a line, under the last page.
 export const ALSO_NEW =
-  `Also in 0.10.0: Commands… (${formatShortcut('Ctrl+P')}) reaches every action by name, and opening a .remd package checks every file it holds before anything is written.`;
+  `Also in 0.9.4: Commands… (${formatShortcut('Ctrl+P')}) reaches every action by name, and opening a .remd package checks every file it holds before anything is written.`;
 
 // -1, 0 or 1, comparing dotted version numbers part by part ("v" ignored,
 // missing parts are 0, an empty version is older than any other).

@@ -21,7 +21,7 @@
 
 ---
 
-## 🎉 New in 0.10.0: your documents, kept safe
+## 🎉 New in 0.9.4: your documents, kept safe
 
 - **📝 New, Save and Save As.** `Ctrl+N` starts a blank page, kept in remarkdown until you name it with `Ctrl+S` / `Ctrl+Shift+S`. One still unsaved when the app closes (or crashes) opens again next time.
 - **🕰️ Version history.** Every document keeps a timeline of its saves. See what changed, pin the versions that matter, and bring an earlier one back.
@@ -30,7 +30,7 @@
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
-**[Everything in 0.10.0, and every earlier release →](CHANGELOG.md)**
+**[Everything in 0.9.4, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -321,7 +321,7 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
-- **0.10.0**:
+- **0.9.4**:
   - New / Save / Save As with recoverable drafts, version history, `.remd` packages, and Commands… in the menu.
 - **0.9.3**:
   - Annotation metadata and source lines, Copy for AI, review export/import, and conflict-protected annotation saves.
