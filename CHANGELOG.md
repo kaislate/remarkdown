@@ -13,7 +13,9 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 ### 📝 New, Save and Save As
 
 - **New document** (Ctrl+N, in the menu and in Commands…) opens a blank page ready to type. Until you name it, it is kept in remarkdown's own folder, so it can never write over one of your files ([#57](https://github.com/kaislate/remarkdown/issues/57)).
-- **Save** (Ctrl+S) and **Save As…** (Ctrl+Shift+S). Save As writes a copy where you choose and the tab moves to it; the original is left as it was.
+- **Save** (Ctrl+S) and **Save As…** (Ctrl+Shift+S). Save As offers two types: a **Markdown document** (.md) - the tab moves to it with its annotations, and the original is left as it was - or a **remarkdown package** (.remd).
+- **Export as Markdown…** writes a plain copy of the text somewhere else and keeps the tab on the document.
+- **How saving works…** (in the menu and Commands…) walks through New, Save and Save As, autosave, unsaved work coming back, version history and what a .remd file is, with a button to try each.
 - **Nothing unsaved is lost**: a new document still open when the app quits or crashes, or closed before it was saved, opens again at the next launch. Closing one offers **Discard it**, and an empty one is simply removed.
 - **Save edits automatically** can be turned off in Settings → Files. Edits are then written when you Save, leave edit mode or switch tabs.
 
@@ -27,6 +29,17 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 - **Export as package…** puts the document, its annotations, the pictures and files it links, and the notes it embeds (`![[…]]`) into one `.remd` file to send to someone.
 - Opening a `.remd` file (double-click, drag and drop, or **Open a package…**) unpacks it **beside the package**, **into remarkdown's own folder**, or **wherever you choose** (Settings → Files), and every link still works.
 - Every file is **checked against the package's checksums** before it is written, into a temporary folder that only takes its place once all of it is correct. A package that holds links, paths outside itself, names Windows can't open (`CON`, `aux.png`…) or more than 512 MB is refused before anything is written.
+- A package carries documents and what they show, never **programs, shortcuts or hidden files** (`.exe`, `.lnk`, `.git/`, `.env`…): export leaves them out and says so, and opening refuses a package that holds them. On Windows, files unpacked from a downloaded package keep its **"from the internet" mark**, so Windows still warns about them.
+
+### 🔒 Security
+
+An adversarial review of the new features found no critical or high-severity issues; these were fixed:
+
+- Export only takes files whose real location is inside the document's folder, so a **linked folder** on the way can't pull in other files, and a document that is a link to another kind of file is refused.
+- **Version history** never follows a link inside its folder, checks every stored version against its checksum, keeps a planted history's entries in bounds, and is only made for a document that exists. Restoring only writes over a real document.
+- Opening a package refuses **oversized tar headers** before reading them (a small package could otherwise ask for gigabytes of memory), and folder entries that claim to hold data.
+- Comparing two versions **gives up after a moment** instead of freezing the app on two huge, very different versions; the text is shown instead.
+- Cached package folders are named by a 128-bit hash, and paths on another machine are refused before they are touched.
 
 ### ⌨️ Commands…
 
@@ -34,6 +47,8 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ### 🔧 Fixes
 
+- Save As now keeps the document's annotations; before, the new file opened without them.
+- Save As for a new document opens where the system would, not in remarkdown's own folder.
 - CI: clippy warnings from the new package code, and a timing-sensitive diagram test that could fail on slow Windows runners.
 
 ---

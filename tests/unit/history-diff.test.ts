@@ -22,12 +22,20 @@ describe('history-diff', () => {
   it('collapses distant unchanged lines but keeps context around changes', () => {
     const before = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n') + '\n';
     const after = before.replace('line 10', 'line ten');
-    const collapsed = collapseContext(diffLinesFor(before, after), 2);
+    const collapsed = collapseContext(diffLinesFor(before, after)!, 2);
     const joined = collapsed.map((l) => l.text).join('\n');
     expect(joined).toContain('line ten');
     expect(joined).toContain('line 8');
     expect(joined).toContain('line 12');
     expect(collapsed.some((l) => l.text === 'line 1')).toBe(false);
     expect(joined).toMatch(/unchanged lines/);
+  });
+});
+
+describe('diffLinesFor time limit', () => {
+  it('gives up (null) on versions too different to compare in time', () => {
+    const a = Array.from({ length: 4000 }, (_, i) => `a line ${i}`).join('\n');
+    const b = Array.from({ length: 4000 }, (_, i) => `b line ${i}`).join('\n');
+    expect(diffLinesFor(a, b, 1)).toBeNull();
   });
 });

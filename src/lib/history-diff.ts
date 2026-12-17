@@ -21,8 +21,15 @@ function splitPart(value: string): string[] {
   return lines;
 }
 
-export function diffLinesFor(before: string, after: string): DiffLine[] {
-  const parts = diffLines(before, after);
+// How long a comparison may take before it gives up. It runs on the page's
+// own thread, and a history can hold two very different, very large
+// versions (or one planted in a shared folder).
+export const DIFF_TIMEOUT_MS = 1500;
+
+// null when the two are too different to compare in time.
+export function diffLinesFor(before: string, after: string, timeout = DIFF_TIMEOUT_MS): DiffLine[] | null {
+  const parts = diffLines(before, after, { timeout });
+  if (!parts) return null;
   const out: DiffLine[] = [];
   for (const part of parts) {
     const kind: DiffLine['kind'] = part.added ? 'add' : part.removed ? 'remove' : 'same';

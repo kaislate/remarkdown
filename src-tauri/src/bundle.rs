@@ -30,7 +30,7 @@ use std::path::{Component, Path, PathBuf};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use crate::doc_paths::{check_readable, document_path, is_package_path, DOCUMENT_EXTS};
+use crate::doc_paths::{check_readable, document_path, is_document_path, is_package_path, DOCUMENT_EXTS};
 use crate::document::{read_capped, sha256_hex, sidecar_path_for, ReadRefused, DOCUMENT_LIMIT, SIDECAR_LIMIT};
 use crate::error::CommandError;
 use crate::path_safety;
@@ -193,8 +193,43 @@ fn validate_rel(raw: &str) -> Result<String, CommandError> {
         if is_windows_device_name(part) {
             return bad("a part is a Windows device name");
         }
+        // Hidden files and folders (.git/config, .env, .vscode/...): never
+        // put in a package or unpacked from one. A .git folder unpacked
+        // into a folder can run commands the next time git looks at it.
+        if part.starts_with('.') {
+            return bad("a hidden file or folder");
+        }
+        // A forged version history would show made-up versions as real.
+        if crate::history::is_history_dir_name(part) {
+            return bad("a version history folder");
+        }
+    }
+    if is_program_or_shortcut(raw) {
+        return bad("a program or a shortcut");
     }
     Ok(raw.to_string())
+}
+
+/// Files that run, or that Windows Explorer acts on just by showing them
+/// (a shortcut's icon can be fetched from a share, sending the user's
+/// sign-in to it). A package carries documents and what they show, never
+/// these.
+fn is_program_or_shortcut(path: &str) -> bool {
+    const RISKY: &[&str] = &[
+        "exe", "com", "scr", "pif", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh",
+        "hta", "msi", "msp", "jar", "reg", "inf", "scf", "lnk", "url", "website", "library-ms",
+        "searchconnector-ms", "appref-ms", "application", "cpl", "dll", "sys", "desktop", "command",
+        "app", "sh", "py", "pyw",
+    ];
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    name.rsplit_once('.').is_some_and(|(_, ext)| RISKY.contains(&ext))
+}
+
+/// Export writes plain ustar headers: a path must fit one (up to 255 bytes,
+/// split at a `/`), or the tar writer would fall back to a GNU long name,
+/// which the importer refuses.
+fn fits_in_package(rel: &str) -> bool {
+    tar::Header::new_ustar().set_path(format!("content/{rel}")).is_ok()
 }
 
 /// `CON`, `nul.png`, `COM1.txt`, `lpt9`...: Windows opens the device, not a
@@ -480,6 +515,10 @@ fn lookup_file_by_name(name: &str, doc_dir: &Path, files: &[PathBuf]) -> Option<
 
 struct Collector {
     doc_dir: PathBuf,
+    // The document's folder with every link resolved: a file is only taken
+    // when its own resolved path is inside it, so a linked folder on the
+    // way (pics -> ../..) can't reach the user's other files.
+    real_dir: Option<PathBuf>,
     included: BTreeMap<String, Included>,
     skipped: HashSet<String>,
     skipped_order: Vec<String>,
@@ -500,7 +539,7 @@ impl Collector {
         };
         // A name the importer refuses (a Windows device name, `a:b.png` on
         // Linux) would make the whole package unopenable: leave it out.
-        if validate_rel(&rel).is_err() {
+        if validate_rel(&rel).is_err() || !fits_in_package(&rel) {
             self.skip(label);
             return false;
         }
@@ -521,6 +560,14 @@ impl Collector {
             }
         };
         if path_safety::links_off_this_machine(path) {
+            self.skip(label);
+            return false;
+        }
+        let inside = match (&self.real_dir, fs::canonicalize(path)) {
+            (Some(dir), Ok(real)) => real.starts_with(dir),
+            _ => false,
+        };
+        if !inside {
             self.skip(label);
             return false;
         }
@@ -638,6 +685,7 @@ fn build_package(doc_path: &Path) -> Result<(Manifest, Vec<u8>, ExportResult), C
         .unwrap_or_else(|| "document".into());
 
     let mut c = Collector {
+        real_dir: fs::canonicalize(&doc_dir).ok(),
         doc_dir: doc_dir.clone(),
         included: BTreeMap::new(),
         skipped: HashSet::new(),
@@ -750,7 +798,9 @@ fn build_package(doc_path: &Path) -> Result<(Manifest, Vec<u8>, ExportResult), C
         let gz = GzBuilder::new().mtime(0).write(&mut tar_buf, flate2::Compression::default());
         let mut builder = tar::Builder::new(gz);
         let mut add = |name: &str, bytes: &[u8]| -> Result<(), CommandError> {
-            let mut header = tar::Header::new_gnu();
+            // ustar, never GNU long names (the importer refuses those);
+            // add_file only takes paths that fit (fits_in_package).
+            let mut header = tar::Header::new_ustar();
             header.set_entry_type(tar::EntryType::Regular);
             header.set_size(bytes.len() as u64);
             header.set_mode(0o644);
@@ -804,6 +854,9 @@ pub fn export_package_blocking(doc_path: String, dest_path: String) -> Result<Ex
     if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_dir()) {
         return Err(CommandError::Io("there is a folder with that name".into()));
     }
+    // As read_document: a link named like a document is only followed to a
+    // document (not to a key or a password file).
+    check_readable(&md, is_document_path)?;
     let (_manifest, bytes, mut result) = build_package(&md)?;
     atomic_write_user_file(&dest, &bytes)?;
     result.package_path = dest.to_string_lossy().into_owned();
@@ -821,7 +874,15 @@ fn read_manifest(pkg: &Path) -> Result<Manifest, CommandError> {
     let file = fs::File::open(pkg).map_err(|e| pkg_err(format!("could not read the package: {e}")))?;
     let decoder = GzDecoder::new(std::io::BufReader::new(file));
     let mut archive = tar::Archive::new(decoder);
-    let entries = archive.entries().map_err(|e| pkg_err(format!("not a remarkdown package: {e}")))?;
+    // Raw: tar's own handling reads a GNU long-name or PAX header whole
+    // into memory before any check here sees it (a few hundred KB of
+    // package can ask for gigabytes). Export never writes them (plain
+    // ustar headers), so they are refused below like any other special
+    // entry.
+    let entries = archive
+        .entries()
+        .map_err(|e| pkg_err(format!("not a remarkdown package: {e}")))?
+        .raw(true);
     let mut manifest_bytes: Option<Vec<u8>> = None;
     let mut content_names: HashSet<String> = HashSet::new();
     let mut count = 0usize;
@@ -840,6 +901,11 @@ fn read_manifest(pkg: &Path) -> Result<Manifest, CommandError> {
         let raw = raw.replace('\\', "/");
         let kind = entry.header().entry_type();
         if kind.is_dir() {
+            // A folder holds no data; one that says it does would still be
+            // decompressed through to skip it.
+            if entry.size() > 0 {
+                return Err(pkg_err(format!("the package has a folder entry with data ({raw})")));
+            }
             continue;
         }
         if !kind.is_file() {
@@ -943,11 +1009,16 @@ fn extract_manifest(pkg: &Path, manifest: &Manifest, dest: &Path) -> Result<(), 
 
     let mut want: BTreeMap<String, &ManifestFile> =
         manifest.files.iter().map(|f| (f.path.clone(), f)).collect();
+    // Windows: what the package came with from the internet (its Mark of
+    // the Web) goes onto every file taken out of it, so Windows still warns
+    // about them as it would about the package.
+    #[cfg(windows)]
+    let zone = fs::read(format!("{}:Zone.Identifier", pkg.display())).ok();
     {
         let file = fs::File::open(pkg).map_err(|e| pkg_err(format!("could not read the package: {e}")))?;
         let decoder = GzDecoder::new(std::io::BufReader::new(file));
         let mut archive = tar::Archive::new(decoder);
-        let entries = archive.entries().map_err(|e| pkg_err(format!("damaged package: {e}")))?;
+        let entries = archive.entries().map_err(|e| pkg_err(format!("damaged package: {e}")))?.raw(true);
         for entry in entries {
             let mut entry = entry.map_err(|e| pkg_err(format!("damaged package: {e}")))?;
             if !entry.header().entry_type().is_file() {
@@ -979,6 +1050,11 @@ fn extract_manifest(pkg: &Path, manifest: &Manifest, dest: &Path) -> Result<(), 
                 out.write_all(&buf[..n])?;
             }
             out.sync_all()?;
+            drop(out);
+            #[cfg(windows)]
+            if let Some(zone) = &zone {
+                let _ = fs::write(format!("{}:Zone.Identifier", target.display()), zone);
+            }
             if written != expected.bytes {
                 return Err(pkg_err(format!("{} in the package is incomplete", expected.path)));
             }
@@ -1035,7 +1111,9 @@ fn file_short_hash(pkg: &Path) -> Result<String, CommandError> {
         hasher.update(&buf[..n]);
     }
     let hex = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>();
-    Ok(hex[..8].to_string())
+    // 128 bits: a cached unpack is reused by name, so a package made to
+    // share another's name and prefix must not be able to stand in for it.
+    Ok(hex[..32].to_string())
 }
 
 /// Unpacks a `.remd` package according to `mode`:
@@ -1050,13 +1128,15 @@ pub fn unpack_package_blocking(
     folder: Option<String>,
     cache_root: Option<String>,
 ) -> Result<ImportResult, CommandError> {
+    // The name checks first: they don't touch the path, and touching one
+    // on a share would sign in to it.
+    if path_safety::is_network_or_device_path(&package_path) || path_safety::is_automount_path(&package_path) {
+        return Err(pkg_err("a package on another machine is not unpacked here"));
+    }
     let pkg = PathBuf::from(&package_path);
     check_readable(&pkg, is_package_path)?;
     let pkg = norm_abs(&pkg);
-    if path_safety::is_network_or_device_path(&package_path)
-        || path_safety::is_automount_path(&package_path)
-        || path_safety::links_off_this_machine(&pkg)
-    {
+    if path_safety::links_off_this_machine(&pkg) {
         return Err(pkg_err("a package on another machine is not unpacked here"));
     }
     if !pkg.is_file() {
@@ -1071,15 +1151,15 @@ pub fn unpack_package_blocking(
         }
         "folder" => {
             let base = folder.ok_or_else(|| pkg_err("no folder was chosen for the package"))?;
-            let base = PathBuf::from(&base);
-            if !base.is_absolute() || !base.is_dir() {
-                return Err(pkg_err("the chosen folder does not exist"));
-            }
-            if path_safety::is_network_or_device_path(&base.to_string_lossy())
-                || path_safety::is_automount_path(&base.to_string_lossy())
-                || path_safety::links_off_this_machine(&base)
-            {
+            if path_safety::is_network_or_device_path(&base) || path_safety::is_automount_path(&base) {
                 return Err(pkg_err("a folder on another machine is not used"));
+            }
+            let base = PathBuf::from(&base);
+            if !base.is_absolute() || path_safety::links_off_this_machine(&base) {
+                return Err(pkg_err("a folder on another machine is not used"));
+            }
+            if !base.is_dir() {
+                return Err(pkg_err("the chosen folder does not exist"));
             }
             (unique_folder(&base, &format!("{stem}{UNPACK_SUFFIX}")), false)
         }
@@ -1392,7 +1472,10 @@ mod tests {
         for bad in ["CON", "nul.png", "img/aux.jpg", "COM1.txt", "lpt9", "con .md", "a?.png", "b*.md", "c|d", "e\"f"] {
             assert!(validate_rel(bad).is_err(), "{bad} should be refused");
         }
-        for ok in ["console.md", "com10.txt", "lpt.png", "nully.md", "auxiliary/x.png", "com.md"] {
+        for bad in [".git/config", "docs/.env", "notes.md.remarkdown.history/index.json", "run.exe", "a/b.LNK", "x.url", "setup.bat"] {
+            assert!(validate_rel(bad).is_err(), "{bad} should be refused");
+        }
+        for ok in ["console.md", "com10.txt", "lpt.png", "nully.md", "auxiliary/x.png", "com.md", "notes.md.remarkdown.json", "a.pdf"] {
             assert!(validate_rel(ok).is_ok(), "{ok} should be accepted");
         }
     }
@@ -1466,5 +1549,131 @@ mod tests {
         assert!(res.skipped.len() >= 2, "{:?}", res.skipped);
         // And what was packaged opens.
         unpack_package_blocking(pkg.to_string_lossy().into_owned(), "beside".into(), None, None).unwrap();
+    }
+
+    fn package_of(root: &Path, entries: Vec<(tar::Header, String, Vec<u8>)>) -> PathBuf {
+        let mut tar_bytes = Vec::new();
+        {
+            let gz = GzBuilder::new().write(&mut tar_bytes, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(gz);
+            for (mut header, name, data) in entries {
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder.append_data(&mut header, name, &data[..]).unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let pkg = root.join("odd.remd");
+        fs::write(&pkg, &tar_bytes).unwrap();
+        pkg
+    }
+
+    #[test]
+    fn a_gnu_long_name_entry_is_refused_before_it_is_read() {
+        let dir = tempdir().unwrap();
+        // Over 100 bytes: the GNU header makes tar write a long-name entry.
+        let long = format!("content/{}.png", "a".repeat(150));
+        let pkg = package_of(dir.path(), vec![(tar::Header::new_gnu(), long, b"x".to_vec())]);
+        let err = match read_manifest(&pkg) {
+            Err(CommandError::Io(m)) => m,
+            _ => panic!("expected a refusal"),
+        };
+        assert!(err.contains("link or special file"), "{err}");
+    }
+
+    #[test]
+    fn a_folder_entry_that_claims_data_is_refused() {
+        let dir = tempdir().unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Directory);
+        let pkg = package_of(dir.path(), vec![(header, "content/pics/".into(), vec![0u8; 1024])]);
+        assert!(read_manifest(&pkg).is_err());
+    }
+
+    #[test]
+    fn a_deep_path_is_packed_with_plain_headers_and_opens_again() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        let deep = format!("{}/{}/pic.png", "d".repeat(60), "e".repeat(60));
+        write(root, "notes.md", format!("![p]({deep})
+").as_bytes());
+        write(root, &deep, b"png");
+        let pkg = root.join("notes.remd");
+        let res = export(&root.join("notes.md").to_string_lossy(), &pkg);
+        assert_eq!(res.assets, 1, "{:?}", res.skipped);
+        let out = unpack_package_blocking(pkg.to_string_lossy().into_owned(), "beside".into(), None, None).unwrap();
+        assert!(Path::new(&out.folder).join(&deep).is_file());
+    }
+
+    #[test]
+    fn export_skips_hidden_files_and_programs_a_note_links_to() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        write(root, "notes.md", b"![a](.env)
+[b](tool.exe)
+![c](ok.png)
+");
+        write(root, ".env", b"SECRET=1");
+        write(root, "tool.exe", b"MZ");
+        write(root, "ok.png", b"png");
+        let pkg = root.join("notes.remd");
+        let res = export(&root.join("notes.md").to_string_lossy(), &pkg);
+        let manifest = manifest_of(&pkg).unwrap();
+        let paths: Vec<&str> = manifest.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"ok.png"));
+        assert!(!paths.iter().any(|p| p.contains(".env") || p.contains("tool.exe")), "{paths:?}");
+        assert_eq!(res.skipped.len(), 2, "{:?}", res.skipped);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_never_reaches_through_a_linked_folder() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        write(root, "private/id_rsa.png", b"KEY");
+        write(root, "docs/notes.md", b"![k](pics/private/id_rsa.png)
+");
+        std::os::unix::fs::symlink(root, root.join("docs/pics")).unwrap();
+        let pkg = root.join("notes.remd");
+        let res = export(&root.join("docs/notes.md").to_string_lossy(), &pkg);
+        assert_eq!(res.assets, 0);
+        let manifest = manifest_of(&pkg).unwrap();
+        assert!(!manifest.files.iter().any(|f| f.path.contains("id_rsa")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_refuses_a_document_that_links_to_another_kind_of_file() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        write(root, "id_rsa", b"KEY");
+        std::os::unix::fs::symlink(root.join("id_rsa"), root.join("notes.md")).unwrap();
+        let out = export_package_blocking(
+            root.join("notes.md").to_string_lossy().into_owned(),
+            root.join("notes.remd").to_string_lossy().into_owned(),
+        );
+        assert!(out.is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unpacked_files_keep_the_packages_mark_of_the_web() {
+        let outer = tempdir().unwrap();
+        let root = outer.path();
+        write(root, "notes.md", b"![p](pic.png)
+");
+        write(root, "pic.png", b"png");
+        let pkg = root.join("notes.remd");
+        export(&root.join("notes.md").to_string_lossy(), &pkg);
+        let zone = b"[ZoneTransfer]
+ZoneId=3
+";
+        if fs::write(format!("{}:Zone.Identifier", pkg.display()), zone).is_err() {
+            return; // not NTFS
+        }
+        let out = unpack_package_blocking(pkg.to_string_lossy().into_owned(), "beside".into(), None, None).unwrap();
+        let pic = Path::new(&out.folder).join("pic.png");
+        assert_eq!(fs::read(format!("{}:Zone.Identifier", pic.display())).unwrap(), zone);
     }
 }

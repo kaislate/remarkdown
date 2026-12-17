@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use crate::doc_paths::document_path;
+use crate::doc_paths::{check_readable, document_path, is_document_path};
 use crate::document::{read_capped, sha256_hex, ReadRefused, DOCUMENT_LIMIT};
 use crate::error::CommandError;
 use crate::path_safety;
@@ -151,7 +151,15 @@ fn read_index(dir: &Path) -> Result<HistoryIndex, CommandError> {
             index.format = HISTORY_FORMAT.to_string();
             // A hand-edited or older index can name a bad sha; those entries
             // can never be read, so they are dropped rather than kept.
-            index.versions.retain(|v| is_sha(&v.sha256) && !v.id.is_empty());
+            // Ids and labels are shown and passed around: a planted index
+            // with huge ones (or a huge list) is trimmed, not trusted.
+            index.versions.retain(|v| {
+                is_sha(&v.sha256)
+                    && !v.id.is_empty()
+                    && v.id.len() <= 64
+                    && v.label.as_ref().map_or(true, |l| l.len() <= 200)
+            });
+            index.versions.truncate(MAX_VERSIONS);
             Ok(index)
         }
         Err(e) => {
@@ -232,16 +240,32 @@ fn read_blob(dir: &Path, sha: &str) -> Result<Vec<u8>, CommandError> {
     if !is_sha(sha) {
         return Err(CommandError::Io("a version has an invalid sha256".into()));
     }
+    // A history folder can arrive with a cloned repo or a synced folder, so
+    // nothing in it is followed: not a linked blobs folder, not a linked
+    // blob (which could point at any file of the user's), and what is read
+    // must be the text its name says it is.
+    let blobs = blobs_dir(dir);
+    match fs::symlink_metadata(&blobs) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return Err(CommandError::Io("the history's blobs folder isn't a plain folder".into())),
+        Err(e) => return Err(e.into()),
+    }
     let path = blob_path(dir, sha);
-    if path_safety::links_off_this_machine(&path) {
-        return Err(CommandError::Io("a version blob is a link off this machine".into()));
+    match fs::symlink_metadata(&path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Err(CommandError::Io("a version blob isn't a plain file".into())),
+        Err(e) => return Err(e.into()),
     }
-    match read_capped(&path, DOCUMENT_LIMIT) {
-        Ok(bytes) => Ok(bytes),
-        Err(ReadRefused::NotAFile) => Err(CommandError::Io("a version blob isn't a file".into())),
-        Err(ReadRefused::TooLarge) => Err(CommandError::Io("a version blob is too large".into())),
-        Err(ReadRefused::Io(e)) => Err(e.into()),
+    let bytes = match read_capped(&path, DOCUMENT_LIMIT) {
+        Ok(bytes) => bytes,
+        Err(ReadRefused::NotAFile) => return Err(CommandError::Io("a version blob isn't a file".into())),
+        Err(ReadRefused::TooLarge) => return Err(CommandError::Io("a version blob is too large".into())),
+        Err(ReadRefused::Io(e)) => return Err(e.into()),
+    };
+    if !sha256_hex(&bytes).eq_ignore_ascii_case(sha) {
+        return Err(CommandError::Io("a version blob doesn't match its checksum".into()));
     }
+    Ok(bytes)
 }
 
 /// Records `markdown` as a version of the document at `path`.
@@ -257,6 +281,9 @@ pub fn record_version_blocking(
     label: Option<String>,
 ) -> Result<Version, CommandError> {
     let md = document_path(&path)?;
+    // Only a document that is there: a history folder is never made beside
+    // a path that names no file (or names a link to something else).
+    check_readable(&md, is_document_path)?;
     let bytes = markdown.as_bytes();
     if bytes.len() as u64 > DOCUMENT_LIMIT {
         return Err(CommandError::Io("the document is too large to version (over 50 MB)".into()));
@@ -357,7 +384,11 @@ pub fn set_version_pinned_blocking(path: String, id: String, pinned: bool) -> Re
 pub fn diff_versions_blocking(path: String, from: String, to: String) -> Result<String, CommandError> {
     let from = read_version_blocking(path.clone(), from)?;
     let to = read_version_blocking(path, to)?;
-    let diff = similar::TextDiff::from_lines(&from.markdown, &to.markdown);
+    // Bounded: two very different, very large versions would otherwise
+    // take as long as they take (past the deadline it gives a coarser diff).
+    let diff = similar::TextDiff::configure()
+        .timeout(std::time::Duration::from_secs(2))
+        .diff_lines(&from.markdown, &to.markdown);
     Ok(diff
         .unified_diff()
         .context_radius(3)
@@ -370,9 +401,12 @@ pub fn diff_versions_blocking(path: String, from: String, to: String) -> Result<
 /// undoable from the timeline.
 pub fn restore_version_blocking(path: String, id: String) -> Result<Version, CommandError> {
     let md = document_path(&path)?;
+    // Only over a document: never a link to some other kind of file, a pipe
+    // or a device (whose read would never end).
+    check_readable(&md, is_document_path)?;
     let content = read_version_blocking(path.clone(), id)?;
     // Keep what is on disk now, if it can be read, before replacing it.
-    if let Ok(bytes) = fs::read(&md) {
+    if let Ok(bytes) = read_capped(&md, DOCUMENT_LIMIT) {
         if let Ok(text) = String::from_utf8(bytes) {
             let _ = record_version_blocking(path.clone(), text, "restore-pre".into(), None);
         }
@@ -557,5 +591,75 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_blob_whose_text_is_not_its_checksum_is_refused() {
+        let dir = tempdir().unwrap();
+        let path = doc(dir.path(), "notes.md", "one
+");
+        let v = record(&path, "one
+", "manual");
+        let hist = history_dir_for(Path::new(&path));
+        fs::write(blob_path(&hist, &v.sha256), "something else").unwrap();
+        assert!(read_version_blocking(path, v.id).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_blob_that_is_a_link_is_never_followed() {
+        let dir = tempdir().unwrap();
+        let path = doc(dir.path(), "notes.md", "one
+");
+        let v = record(&path, "one
+", "manual");
+        let secret = dir.path().join("secret.txt");
+        fs::write(&secret, "one
+").unwrap();
+        let blob = blob_path(&history_dir_for(Path::new(&path)), &v.sha256);
+        fs::remove_file(&blob).unwrap();
+        std::os::unix::fs::symlink(&secret, &blob).unwrap();
+        assert!(read_version_blocking(path, v.id).is_err());
+    }
+
+    #[test]
+    fn no_history_is_made_for_a_document_that_isnt_there() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("deep").join("missing.md");
+        assert!(record_version_blocking(path.to_string_lossy().into_owned(), "x".into(), "manual".into(), None).is_err());
+        assert!(!dir.path().join("deep").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_refuses_a_document_that_links_to_another_kind_of_file() {
+        let dir = tempdir().unwrap();
+        let path = doc(dir.path(), "notes.md", "one
+");
+        let v = record(&path, "one
+", "manual");
+        let secret = dir.path().join("id_rsa");
+        fs::write(&secret, "KEY").unwrap();
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&secret, &path).unwrap();
+        assert!(restore_version_blocking(path, v.id).is_err());
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "KEY");
+    }
+
+    #[test]
+    fn a_planted_index_with_huge_entries_is_trimmed() {
+        let dir = tempdir().unwrap();
+        let path = doc(dir.path(), "notes.md", "one
+");
+        let v = record(&path, "one
+", "manual");
+        let hist = history_dir_for(Path::new(&path));
+        let mut index = read_index(&hist).unwrap();
+        let mut bad = index.versions[0].clone();
+        bad.id = "x".repeat(10_000);
+        index.versions.push(bad);
+        write_index(&hist, &index).unwrap();
+        let listed = list_versions_blocking(path).unwrap();
+        assert_eq!(listed.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), vec![v.id]);
     }
 }
