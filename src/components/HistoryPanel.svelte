@@ -135,8 +135,14 @@
     }
   }
 
+  // The click that opens the panel from elsewhere (the menu, the saving
+  // guide) bubbles here after the store has flipped: it must not close it.
+  let openedAt = -1;
+  $effect(() => historyOpen.subscribe((v) => { if (v) openedAt = performance.now(); }));
+
   function onDocumentClick(e: MouseEvent) {
     if (!$historyOpen || selected) return;
+    if (e.timeStamp <= openedAt) return;
     const inside = e.composedPath().some((n) =>
       n instanceof Element && (
         n.classList.contains('history-popover')

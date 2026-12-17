@@ -8,12 +8,12 @@
 
 | | | |
 |:---:|:---:|:---:|
-| <img src="src/assets/onboarding/reader.jpg" alt="Reader mode on Textured paper: the contents on the left with the current section marked, a centred column of text, and the minimap on the right" width="100%"> | <img src="src/assets/onboarding/annotator.jpg" alt="The normal view with highlights in the text, two re.mark pins and their margin notes beside the page, and the annotation tools at the bottom right" width="100%"> | <img src="src/assets/onboarding/writer.jpg" alt="Edit mode with tabs in a sidebar on the left and the editor toolbar above the page" width="100%"> |
+| <img src="assets/screenshots/read.jpg" alt="Reader mode on Textured paper: the contents on the left with the current section marked, a centred column of text, and the minimap on the right" width="100%"> | <img src="assets/screenshots/annotate.png" alt="The normal view with highlights in the text, two re.mark pins and their margin notes beside the page, and the annotation tools at the bottom right" width="100%"> | <img src="assets/screenshots/edit.png" alt="Edit mode with tabs in a sidebar on the left and the editor toolbar above the page" width="100%"> |
 | <sub>**📖 Read.** Reader mode on Textured paper, with the contents beside the page.</sub> | <sub>**🖍 Mark it up.** Highlights, re.marks and margin notes.</sub> | <sub>**✍️ Write.** Edit mode, with tabs in a sidebar.</sub> |
 
 </div>
 
-![Status: 0.9.3](https://img.shields.io/badge/status-0.9.3-2ea44f)
+![Status: 0.9.4](https://img.shields.io/badge/status-0.9.4-2ea44f)
 ![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0078D4)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri)
 ![Built with Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte)
@@ -23,10 +23,20 @@
 
 ## 🎉 New in 0.9.4: your documents, kept safe
 
-- **📝 New, Save and Save As.** `Ctrl+N` starts a blank page, kept in remarkdown until you name it with `Ctrl+S` / `Ctrl+Shift+S`. One still unsaved when the app closes (or crashes) opens again next time.
+- **📝 New, Save and Save As.** `Ctrl+N` starts a blank page, kept in remarkdown until you name it with `Ctrl+S` / `Ctrl+Shift+S`. One still unsaved when the app closes (or crashes) opens again next time. Save As writes a **Markdown document (.md)** with its annotations, or a **.remd package**; **Export as Markdown…** makes a plain copy and leaves you where you are.
 - **🕰️ Version history.** Every document keeps a timeline of its saves. See what changed, pin the versions that matter, and bring an earlier one back.
-- **📦 `.remd` packages.** Export a document with its annotations, pictures and embedded notes as one file. Opening one unpacks it beside the package, into the app, or wherever you choose, with every file checked first.
+- **📦 `.remd` packages.** Export a document with its annotations, pictures and embedded notes as one file. Opening one unpacks it beside the package, into the app, or wherever you choose, with every file checked first. Programs, shortcuts and hidden files are never packed or unpacked.
+- **🧭 How saving works…** (menu) walks through all of it, with a button to try each step.
 - **⌨️ Commands…** (`Ctrl+P`) reaches every action by name.
+
+<div align="center">
+
+| | | |
+|:---:|:---:|:---:|
+| <img src="assets/screenshots/history.png" alt="A version opened from Version history: the lines added and removed since the version before it, with Pin and Restore this version" width="100%"> | <img src="assets/screenshots/saving-guide.png" alt="The How saving works guide on its last page, What is a .remd file?, with a button to export the document as a package" width="100%"> | <img src="assets/screenshots/commands.png" alt="Commands… filtered by save: Save, Save as… and How saving works, each with its shortcut" width="100%"> |
+| <sub>**🕰️ Version history.** What changed, and Restore.</sub> | <sub>**🧭 How saving works.** A guide from the menu.</sub> | <sub>**⌨️ Commands…** Every action by name.</sub> |
+
+</div>
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
@@ -151,6 +161,7 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
 ### 🗂 Tabs and files
 - **Double-click a `.md`** and remarkdown opens that file; if it's already running, it comes to the front.
 - **New document** (`Ctrl+N`), **Save** (`Ctrl+S`) and **Save As…** (`Ctrl+Shift+S`), from the menu too. An unnamed document lives in the app's own folder, never over one of your files, and comes back at the next launch if it wasn't saved. Autosave can be turned off (Settings → Files).
+- **Save As** offers a Markdown document (.md, annotations included) or a `.remd` package. **Export as Markdown…** writes a plain copy of the text and keeps the tab on the original. **How saving works…** in the menu explains it all.
 - **Version history** (menu): a timeline of each document's saves. Compare a version with the one before it, pin it, or bring it back.
 - **`.remd` packages**: *Export as package…* bundles the document, its annotations, linked pictures and files, and the notes it embeds. Opening one (double-click, drag and drop, or *Open a package…*) unpacks it beside the package, in the app's own folder, or where you choose.
 - **Tabs** keep their scroll position, edit mode and undo history.
