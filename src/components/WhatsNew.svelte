@@ -3,15 +3,23 @@
   // and from Settings → About. A few pages, each a picture and a short
   // explanation, some with a way to try it there and then. However it's
   // closed, this version counts as seen.
+  //
+  // The same dialog walks through "Saving, versions & packages"
+  // (lib/guides.ts), opened from the menu and Commands….
   import { closeModal, activeModal } from '../stores/modals';
   import { settings, updateSettings } from '../stores/settings';
   import { goToOpen } from '../stores/go-to';
+  import { historyOpen } from '../stores/ui';
   import { whatsNewPages, ALSO_NEW, WHATS_NEW_VERSION } from '../lib/whats-new';
+  import { savingGuidePages, SAVING_GUIDE_TITLE } from '../lib/guides';
   import Depiction from './settings/Depiction.svelte';
   import { focusTrap } from '../lib/focus-trap';
 
-  const isOpen = $derived($activeModal?.kind === 'whats-new');
-  const pages = $derived(isOpen ? whatsNewPages() : []);
+  const isWhatsNew = $derived($activeModal?.kind === 'whats-new');
+  const isGuide = $derived($activeModal?.kind === 'saving-guide');
+  const isOpen = $derived(isWhatsNew || isGuide);
+  const pages = $derived(isWhatsNew ? whatsNewPages() : isGuide ? savingGuidePages() : []);
+  const heading = $derived(isGuide ? SAVING_GUIDE_TITLE : `What's new in remarkdown ${WHATS_NEW_VERSION}`);
   let index = $state(0);
   const page = $derived(pages[index]);
   const last = $derived(index === pages.length - 1);
@@ -21,7 +29,7 @@
   });
 
   function close() {
-    updateSettings({ whatsNewSeen: WHATS_NEW_VERSION });
+    if (isWhatsNew) updateSettings({ whatsNewSeen: WHATS_NEW_VERSION });
     closeModal();
   }
 
@@ -29,6 +37,16 @@
     close();
     goToOpen.set(true);
   }
+
+  // The guide's "try it" buttons: close, then do it.
+  function tryIt(run: () => void) {
+    close();
+    run();
+  }
+  const newDocument = () => void import('../lib/doc-actions').then((m) => m.newDocument());
+  const saveAs = () => void import('../lib/doc-actions').then((m) => m.saveDocumentAs());
+  const openHistory = () => historyOpen.set(true);
+  const exportPackage = () => void import('../lib/package').then((m) => m.exportCurrentDocument());
 
   function onKeydown(e: KeyboardEvent) {
     if (!isOpen) return;
@@ -58,7 +76,7 @@
       onclick={(e) => e.stopPropagation()}
     >
       <header>
-        <h2 id="whats-new-title">What's new in remarkdown {WHATS_NEW_VERSION}</h2>
+        <h2 id="whats-new-title">{heading}</h2>
         <button class="close" aria-label="Close" onclick={close}>×</button>
       </header>
 
@@ -80,8 +98,27 @@
               onclick={() => updateSettings({ showSourceLines: !$settings.showSourceLines })}
             ><span class="knob"></span></button>
           </label>
+        {:else if page.action === 'autosave'}
+          <label class="switch-row">
+            <span>Save edits automatically</span>
+            <button
+              class="switch"
+              role="switch"
+              aria-label="Save edits automatically"
+              aria-checked={$settings.autosaveEdits}
+              onclick={() => updateSettings({ autosaveEdits: !$settings.autosaveEdits })}
+            ><span class="knob"></span></button>
+          </label>
+        {:else if page.action === 'new-document'}
+          <button class="secondary" onclick={() => tryIt(newDocument)}>Start a new document</button>
+        {:else if page.action === 'save-as'}
+          <button class="secondary" onclick={() => tryIt(saveAs)}>Save as…</button>
+        {:else if page.action === 'history'}
+          <button class="secondary" onclick={() => tryIt(openHistory)}>Open Version history</button>
+        {:else if page.action === 'export-package'}
+          <button class="secondary" onclick={() => tryIt(exportPackage)}>Export this document as a package…</button>
         {/if}
-        {#if last}<p class="also">{ALSO_NEW}</p>{/if}
+        {#if last && isWhatsNew}<p class="also">{ALSO_NEW}</p>{/if}
       </div>
 
       <footer>

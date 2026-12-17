@@ -102,12 +102,23 @@ describe('resolvePackage', () => {
 });
 
 describe('exportCurrentDocument', () => {
-  it('warns and does nothing for a draft or with no document open', async () => {
+  it('warns and does nothing with no document open', async () => {
     resetSessionsForTests();
     expect(await exportCurrentDocument()).toBeNull();
-    const s = namedSession('/appdata/drafts/Untitled.md', true);
-    expect(await exportCurrentDocument(s)).toBeNull();
     expect(saveFileDialog).not.toHaveBeenCalled();
+  });
+
+  it('a new document (a draft) can be packed; the dialog starts outside the app folder', async () => {
+    const s = namedSession('/appdata/drafts/Untitled.md', true);
+    vi.mocked(saveFileDialog).mockResolvedValue('/docs/Untitled.remd');
+    vi.mocked(exportPackage).mockResolvedValue({
+      packagePath: '/docs/Untitled.remd', title: 'Untitled', main: 'Untitled.md', fileCount: 1,
+      notes: 0, assets: 0, bytes: 10, sidecarIncluded: false, skipped: [],
+    });
+    expect(await exportCurrentDocument(s)).not.toBeNull();
+    expect(vi.mocked(saveFileDialog).mock.calls[0][3]).toBeNull();
+    expect(exportPackage).toHaveBeenCalledWith('/appdata/drafts/Untitled.md', '/docs/Untitled.remd');
+    expect(s.isDraft).toBe(true);
   });
 
   it('asks for the destination, appends .remd, packs and reports the result', async () => {
@@ -125,7 +136,7 @@ describe('exportCurrentDocument', () => {
       skipped: [],
     });
     const result = await exportCurrentDocument(s);
-    expect(saveFileDialog).toHaveBeenCalledWith('notes.remd', 'remd', 'remarkdown package', '/docs');
+    expect(saveFileDialog).toHaveBeenCalledWith('notes.remd', 'remd', 'remarkdown package', '/docs', { title: 'Export as package' });
     expect(exportPackage).toHaveBeenCalledWith('/docs/notes.md', '/docs/share/notes.remd');
     expect(result?.fileCount).toBe(4);
     expect(get(toasts).some((t) => /Packed/.test(t.message) && /4 files/.test(t.message))).toBe(true);

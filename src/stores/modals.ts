@@ -13,7 +13,10 @@ export type ModalState =
   | { kind: 'edit-conflict'; sessionId: string }
   | { kind: 'sidecar-conflict'; sessionId: string }
   | { kind: 'onboarding' }
-  | { kind: 'whats-new' };
+  | { kind: 'whats-new' }
+  // A walk-through of saving, version history and .remd packages
+  // (lib/guides.ts), from the menu and Commands….
+  | { kind: 'saving-guide' };
 
 export const activeModal = writable<ModalState>(null);
 

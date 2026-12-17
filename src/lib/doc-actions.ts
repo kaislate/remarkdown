@@ -18,6 +18,8 @@ import { askAboutConflict, saveEditedMarkdown, savesSettled } from './edit-save'
 import { loadEditor } from './editor-loader';
 import { discardDraft, listDrafts, newDraftPath, recordVersion, saveFileDialog } from './remd-api';
 import { writeDocument } from './tauri-api';
+import { copyAnnotationsTo } from './save';
+import { exportDocumentTo, isPackagePath } from './package';
 import { recordRecent } from '../stores/recent';
 import { addToast } from '../stores/toasts';
 
@@ -146,8 +148,11 @@ export async function saveDocument(session: DocSession = get(activeSession)): Pr
   return true;
 }
 
-// Save the tab's contents under a path the user picks. The original file is
-// never touched; the tab moves to the new file. A draft stops being a draft.
+// Save the tab's contents under a path the user picks, as one of two types:
+//   Markdown (.md): the tab moves to the new file, its annotations with it.
+//     The original file is never touched. A draft stops being a draft.
+//   remarkdown package (.remd): the document is packed with its annotations
+//     and linked files (package.ts); the tab stays where it is.
 export async function saveDocumentAs(session: DocSession = get(activeSession)): Promise<boolean> {
   const current = get(session.doc);
   if (!current) return false;
@@ -155,29 +160,53 @@ export async function saveDocumentAs(session: DocSession = get(activeSession)): 
     askAboutConflict(session);
     return false;
   }
-  session.cancelPendingEdit?.();
-  const markdown = session.editedMarkdown ?? current.markdown;
   const oldPath = current.path;
-  const wasDraft = session.isDraft;
   let dest: string | null;
   try {
-    dest = await saveFileDialog(nameOf(oldPath) || 'Untitled.md', 'md', 'Markdown document', dirOf(oldPath) || null);
+    dest = await saveFileDialog(
+      nameOf(oldPath) || 'Untitled.md',
+      'md',
+      'Markdown document',
+      // A draft's folder is the app's own: start where the system would.
+      session.isDraft ? null : dirOf(oldPath) || null,
+      { moreTypes: [{ extension: 'remd', description: 'remarkdown package (with annotations and linked files)' }], title: 'Save as' },
+    );
   } catch (err) {
     addToast({ kind: 'error', message: `Could not open the Save dialog: ${describe(err)}` });
     return false;
   }
   if (!dest) return false;
-  if (!/\.(md|markdown)$/i.test(dest)) dest += '.md';
+  if (isPackagePath(dest)) return (await exportDocumentTo(session, dest)) !== null;
+  return saveMarkdownAs(session, dest);
+}
+
+async function saveMarkdownAs(session: DocSession, chosen: string): Promise<boolean> {
+  const current = get(session.doc);
+  if (!current) return false;
+  session.cancelPendingEdit?.();
+  const markdown = session.editedMarkdown ?? current.markdown;
+  const oldPath = current.path;
+  const wasDraft = session.isDraft;
+  const dest = /\.(md|markdown)$/i.test(chosen) ? chosen : `${chosen}.md`;
   if (samePath(dest, oldPath)) {
     session.isDraft = false;
     return saveDocument(session);
   }
+  let sha: string;
   try {
-    const sha = await writeDocument(dest, markdown, null);
+    sha = await writeDocument(dest, markdown, null);
     session.diskSha = sha;
   } catch (err) {
     addToast({ kind: 'error', message: `Couldn't save ${nameOf(dest)}: ${describe(err)}` });
     return false;
+  }
+  // The annotations go with it, so the new file opens with them (and the
+  // draft's copy can be removed below without losing any).
+  let annotationsKept = true;
+  try {
+    await copyAnnotationsTo(session, dest, sha, new TextEncoder().encode(markdown).length);
+  } catch {
+    annotationsKept = false;
   }
   void recordVersion(dest, markdown, 'manual', 'saved as').catch(() => {});
   void recordRecent(dest).catch(() => {});
@@ -186,7 +215,7 @@ export async function saveDocumentAs(session: DocSession = get(activeSession)): 
   session.isDraft = false;
   session.editedMarkdown = null;
   session.editorState = null;
-  session.sidecarExpect = 'absent';
+  session.sidecarExpect = 'any';
   session.sidecarConflict = null;
   session.pendingDiskReload = false;
   const ok = await loadIntoSession(session, dest, { force: true });
@@ -195,7 +224,50 @@ export async function saveDocumentAs(session: DocSession = get(activeSession)): 
     return false;
   }
   // The draft's work is in the chosen file now: nothing left to recover.
-  if (wasDraft) void discardDraft(oldPath).catch(() => {});
-  addToast({ kind: 'info', message: `Saved as ${nameOf(dest)}.` });
+  // Kept when its annotations couldn't be copied: they are still there.
+  if (wasDraft && annotationsKept) void discardDraft(oldPath).catch(() => {});
+  if (!annotationsKept) {
+    addToast({
+      kind: 'warning',
+      message: `Saved as ${nameOf(dest)}, but its annotations were not copied: ${nameOf(dest)} already has an annotations file.`,
+    });
+  } else {
+    addToast({ kind: 'info', message: `Saved as ${nameOf(dest)}.` });
+  }
+  return true;
+}
+
+// Export as Markdown…: a plain copy of the text, without annotations, to a
+// file the user picks. The tab stays on its own document.
+export async function exportMarkdownCopy(session: DocSession = get(activeSession)): Promise<boolean> {
+  const current = get(session.doc);
+  if (!current) {
+    addToast({ kind: 'warning', message: 'Open a document first to export it.' });
+    return false;
+  }
+  const markdown = session.editedMarkdown ?? current.markdown;
+  let dest: string | null;
+  try {
+    const base = nameOf(current.path).replace(/\.(md|markdown)$/i, '') || 'Untitled';
+    dest = await saveFileDialog(`${base} (copy).md`, 'md', 'Markdown document', session.isDraft ? null : dirOf(current.path) || null, {
+      title: 'Export as Markdown',
+    });
+  } catch (err) {
+    addToast({ kind: 'error', message: `Could not open the Save dialog: ${describe(err)}` });
+    return false;
+  }
+  if (!dest) return false;
+  if (!/\.(md|markdown)$/i.test(dest)) dest += '.md';
+  if (samePath(dest, current.path)) {
+    addToast({ kind: 'warning', message: 'Choose another name: that is the document itself.' });
+    return false;
+  }
+  try {
+    await writeDocument(dest, markdown, null);
+  } catch (err) {
+    addToast({ kind: 'error', message: `Couldn't export ${nameOf(dest)}: ${describe(err)}` });
+    return false;
+  }
+  addToast({ kind: 'info', message: `Exported a copy to ${nameOf(dest)}.` });
   return true;
 }

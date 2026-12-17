@@ -39,6 +39,8 @@
     { id: 'save-as', label: 'Save as…', hint: formatShortcut('Ctrl+Shift+S'), run: () => void import('../lib/doc-actions').then((m) => m.saveDocumentAs()) },
     { id: 'history', label: 'Version history', run: () => historyOpen.update((v) => !v) },
     { id: 'export-package', label: 'Export as package…', run: () => void import('../lib/package').then((m) => m.exportCurrentDocument()) },
+    { id: 'export-markdown', label: 'Export as Markdown…', run: () => void import('../lib/doc-actions').then((m) => m.exportMarkdownCopy()) },
+    { id: 'saving-guide', label: 'How saving works: versions & .remd packages', run: () => openModal({ kind: 'saving-guide' }) },
     { id: 'go-to', label: 'Go to a line or heading…', hint: formatShortcut('Ctrl+G'), run: () => goToOpen.set(true) },
     { id: 'reader', label: 'Toggle reader mode', run: () => toggleReaderMode() },
     { id: 'edit', label: 'Toggle edit mode', hint: formatShortcut('Ctrl+E'), run: () => toggleEditMode() },
