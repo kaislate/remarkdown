@@ -376,8 +376,8 @@
       ),
       /* Translucent dark base */
       rgba(20, 18, 30, 0.55);
-    backdrop-filter: blur(24px) saturate(180%);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
     border: 0;
     border-radius: 18px;
     padding: 12px 14px;

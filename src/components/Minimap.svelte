@@ -525,8 +525,8 @@
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.04),
       0 12px 36px rgba(0, 0, 0, 0.35);
-    backdrop-filter: blur(20px) saturate(140%);
     -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
     transform: translateX(0);
     transition: transform 0.32s cubic-bezier(0.4, 0, 0.2, 1);
   }
@@ -590,8 +590,8 @@
     border: 1px solid var(--glass-border);
     border-radius: 10px;
     background: rgba(17, 15, 25, 0.7);
-    backdrop-filter: blur(18px) saturate(140%);
     -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
     color: var(--fg-1);
     cursor: pointer;
     font-family: var(--font-sans);
