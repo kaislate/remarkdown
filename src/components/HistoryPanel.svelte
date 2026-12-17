@@ -57,12 +57,14 @@
   let viewText = $state(false);
 
   const groups = $derived(groupByDay($historyState.versions));
-  const diff = $derived.by((): DiffLine[] | null => {
-    if (!previewContent) return null;
-    if (!previewOlder) return null;
-    return collapseContext(diffLinesFor(previewOlder.markdown, previewContent.markdown));
+  // Compared once (it can be slow), then summed and shortened from that.
+  const fullDiff = $derived.by((): DiffLine[] | null => {
+    if (!previewContent || !previewOlder) return null;
+    return diffLinesFor(previewOlder.markdown, previewContent.markdown);
   });
-  const summary = $derived(diff ? summarizeDiff(diffLinesFor(previewOlder?.markdown ?? '', previewContent?.markdown ?? '')) : { added: 0, removed: 0 });
+  const tooDifferent = $derived(!!previewContent && !!previewOlder && fullDiff === null);
+  const diff = $derived(fullDiff ? collapseContext(fullDiff) : null);
+  const summary = $derived(fullDiff ? summarizeDiff(fullDiff) : { added: 0, removed: 0 });
 
   async function openPreview(v: Version) {
     if (!path) return;
@@ -266,7 +268,9 @@
             >Changes</button>
             <button role="tab" aria-selected={viewText} class:on={viewText} onclick={() => (viewText = true)}>Text</button>
           </div>
-          {#if !viewText && previewOlder}
+          {#if !viewText && tooDifferent}
+            <span class="diff-against">Too different from the previous version to compare</span>
+          {:else if !viewText && previewOlder}
             <span class="diff-summary">
               <span class="added">+{summary.added}</span>
               <span class="removed">−{summary.removed}</span>
@@ -277,7 +281,7 @@
           {/if}
         </div>
 
-        {#if viewText || !previewOlder}
+        {#if viewText || !previewOlder || tooDifferent}
           <pre class="version-text">{previewContent.markdown}</pre>
         {:else if diff}
           <div class="diff-lines" role="region" aria-label="Changes in this version">

@@ -77,3 +77,37 @@ test('a document is exported as a package, and the package opens again', async (
   expect(unpacks).toEqual([{ packagePath: '/e2e/Trip.remd', mode: 'beside' }]);
   await expect(page.getByRole('heading', { level: 1, name: 'Trip' })).toBeVisible();
 });
+
+test('Save As can make a package, and Export as Markdown makes a plain copy', async ({ page }) => {
+  await page.evaluate(() => {
+    (window as any).__E2E_SEED_DOC__('/e2e/Trip.md', '# Trip\n\nPack light.\n');
+    (window as any).__E2E_SET_DIALOG_PATH__('/e2e/Trip.md');
+  });
+  await menu(page, /^Open…/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Trip' })).toBeVisible();
+
+  // Save As offers both types; a .remd name makes a package, and the tab stays.
+  await page.evaluate(() => { (window as any).__E2E_SAVE_PATH__ = '/e2e/Trip.remd'; });
+  await menu(page, /^Save as…/);
+  await expect(page.getByText(/Packed “Trip”/)).toBeVisible();
+  const asked = await page.evaluate(() => (window as any).__E2E_SAVE_DIALOG_ARGS__);
+  expect(asked.moreTypes).toEqual([expect.objectContaining({ extension: 'remd' })]);
+  expect(await page.evaluate(() => localStorage.getItem('rmd-pkg::/e2e/Trip.remd'))).not.toBeNull();
+
+  await page.evaluate(() => { (window as any).__E2E_SAVE_PATH__ = '/e2e/Trip copy.md'; });
+  await menu(page, /^Export as Markdown…/);
+  await expect(page.getByText('Exported a copy to Trip copy.md.')).toBeVisible();
+  expect(await docText(page, '/e2e/Trip copy.md')).toBe('# Trip\n\nPack light.\n');
+  await expect(page.getByRole('heading', { level: 1, name: 'Trip' })).toBeVisible();
+});
+
+test('the saving guide opens from the menu and walks through to .remd', async ({ page }) => {
+  await menu(page, /^How saving works…/);
+  const dialog = page.getByRole('dialog', { name: 'Saving, versions & packages' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('Start a new document');
+  for (let i = 0; i < 5; i++) await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('What is a .remd file?');
+  await dialog.getByRole('button', { name: 'Got it' }).click();
+  await expect(dialog).toHaveCount(0);
+});

@@ -235,6 +235,13 @@
     <rect x="18" y="29" width="30" height="5" rx="1" class="hlmark" style:--c={'rgba(255,210,90,.6)'} />
     <g class="saved"><circle cx="88" cy="45" r="8" class="okring" /><path d="M84 45 l3 3 l5 -6" class="ok" /></g>
 
+  {:else if name === 'new-doc'}
+    <rect x="30" y="10" width="40" height="52" rx="4" class="page raised" />
+    <rect x="37" y="20" width="22" height="3" rx="1.5" class="ln" />
+    <rect x="37" y="28" width="16" height="3" rx="1.5" class="ln" />
+    <circle cx="74" cy="52" r="10" class="remark" />
+    <path d="M74 47 V57 M69 52 H79" class="plus" />
+
   {:else if name === 'history'}
     <path d="M30 14 V58" class="hand" />
     {#each [18, 36, 54] as y, i (y)}
@@ -376,6 +383,7 @@
   .stroke.faint { opacity: 0.4; }
   .bullet { fill: var(--fg-2); }
   .remark { fill: var(--accent); opacity: 0.85; }
+  .plus { fill: none; stroke: var(--bg-0, #fff); stroke-width: 2; stroke-linecap: round; }
   .boundary { fill: var(--accent); opacity: 0.6; }
   .card { fill: var(--accent-soft); stroke: var(--glass-border); }
   .timer { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 63; stroke-dashoffset: 0; transform: rotate(-90deg); transform-origin: 82px 36px; }

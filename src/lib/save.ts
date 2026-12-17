@@ -73,17 +73,30 @@ function withLines(session: DocSession, list: Annotation[]): Annotation[] {
 function sidecarFor(session: DocSession): { path: string; json: string } | null {
   const d = get(session.doc);
   if (!d) return null;
+  return { path: d.path, json: sidecarJson(session, d.path, d.sha256, d.bytes) };
+}
+
+function sidecarJson(session: DocSession, path: string, sha256: string, bytes: number): string {
   // Only the file name: sidecars get committed and shared, and the full
   // path would give away the user's account name and folders. Nothing reads
   // it back (older sidecars with a full path load the same).
-  const name = d.path.split(/[\\/]/).pop() ?? d.path;
+  const name = path.split(/[\\/]/).pop() ?? path;
   const sidecar: Sidecar = {
     _comment: `remarkdown annotations for: ${name}`,
     $schema: 'remarkdown/v1',
-    document: { path: name, sha256: d.sha256, lastSeenBytes: d.bytes },
+    document: { path: name, sha256, lastSeenBytes: bytes },
     annotations: withLines(session, get(session.annots)),
   };
-  return { path: d.path, json: serializeSidecar(sidecar) };
+  return serializeSidecar(sidecar);
+}
+
+// Save As: the tab's annotations go with the document to its new file,
+// written beside it before the tab moves there. Nothing is written when
+// there are none. 'absent': an annotations file already at the chosen name
+// is never replaced (the user chose that document's name, not its notes).
+export async function copyAnnotationsTo(session: DocSession, dest: string, sha256: string, bytes: number): Promise<void> {
+  if (get(session.annots).length === 0) return;
+  await writeSidecar(dest, sidecarJson(session, dest, sha256, bytes), 'absent');
 }
 
 // Saves for one tab run one after another: two in flight would share the

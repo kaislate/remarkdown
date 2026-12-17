@@ -9,7 +9,7 @@ vi.mock('../../src/lib/tauri-api', () => ({
 import { writeSidecar, backupCorruptSidecar } from '../../src/lib/tauri-api';
 import { annots } from '../../src/stores/annots';
 import { doc } from '../../src/stores/doc';
-import { installSaveWatcher, flushSave, SAVE_DEBOUNCE_MS, persistentSaveError } from '../../src/lib/save';
+import { installSaveWatcher, flushSave, SAVE_DEBOUNCE_MS, persistentSaveError, copyAnnotationsTo } from '../../src/lib/save';
 import { activeSession } from '../../src/stores/sessions';
 
 describe('save', () => {
@@ -305,5 +305,33 @@ describe('a sidecar that was not loaded', () => {
     expect(writeSidecar).toHaveBeenCalledTimes(2);
     expect(backupCorruptSidecar).toHaveBeenCalledTimes(1);
     dispose();
+  });
+});
+
+describe('copyAnnotationsTo (Save As)', () => {
+  beforeEach(() => {
+    vi.mocked(writeSidecar).mockReset().mockResolvedValue(undefined);
+    annots.set([]);
+  });
+
+  it('writes nothing when the tab has no annotations', async () => {
+    await copyAnnotationsTo(get(activeSession), '/notes/new.md', 'sha', 3);
+    expect(writeSidecar).not.toHaveBeenCalled();
+  });
+
+  it('writes the annotations beside the new file, named for it, never over an existing one', async () => {
+    annots.set([{
+      id: '01A', type: 'highlight', color: '#ffd25a',
+      anchor: { text: 'x', prefix: '', suffix: '', blockHint: 'p:1' },
+      createdAt: 'now', updatedAt: 'now',
+    }]);
+    await copyAnnotationsTo(get(activeSession), 'C:\\notes\\new.md', 'sha', 3);
+    expect(writeSidecar).toHaveBeenCalledTimes(1);
+    const [path, json, expected] = vi.mocked(writeSidecar).mock.calls[0];
+    expect(path).toBe('C:\\notes\\new.md');
+    expect(expected).toBe('absent');
+    const parsed = JSON.parse(json);
+    expect(parsed.document).toMatchObject({ path: 'new.md', sha256: 'sha', lastSeenBytes: 3 });
+    expect(parsed.annotations.map((a: { id: string }) => a.id)).toEqual(['01A']);
   });
 });

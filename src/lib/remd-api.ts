@@ -101,17 +101,27 @@ export async function openPackageDialog(): Promise<string | null> {
   return await invoke<string | null>('open_package_dialog');
 }
 
+export interface SaveFileType {
+  extension: string;
+  description: string;
+}
+
+// `moreTypes`: further file types offered in the dialog after the first
+// (`extension`); the chosen one shows in the returned path's extension.
 export async function saveFileDialog(
   defaultName?: string | null,
   extension?: string | null,
   description?: string | null,
   startDir?: string | null,
+  opts: { moreTypes?: SaveFileType[]; title?: string } = {},
 ): Promise<string | null> {
   return await invoke<string | null>('save_file_dialog', {
     defaultName: defaultName ?? null,
     extension: extension ?? null,
     description: description ?? null,
     startDir: startDir ?? null,
+    moreTypes: opts.moreTypes ?? null,
+    title: opts.title ?? null,
   });
 }
 

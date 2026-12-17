@@ -776,9 +776,12 @@ pub async fn save_file_dialog(
     extension: Option<String>,
     description: Option<String>,
     start_dir: Option<String>,
+    more_types: Option<Vec<SaveFileType>>,
+    title: Option<String>,
 ) -> Result<Option<String>, CommandError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app.dialog().file().set_title("Save");
+    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Save".into());
+    let mut dialog = app.dialog().file().set_title(title);
     if let Some(name) = default_name {
         dialog = dialog.set_file_name(name);
     }
@@ -794,6 +797,17 @@ pub async fn save_file_dialog(
             dialog = dialog.add_filter(&description, &[&ext]);
         }
     }
+    // Further file types the user can pick in the dialog (Save As offers a
+    // .remd package beside Markdown). The caller tells them apart by the
+    // returned path's extension.
+    for t in more_types.unwrap_or_default().into_iter().take(8) {
+        let ext = t.extension.trim_start_matches('.').to_ascii_lowercase();
+        if ext.is_empty() || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let description = if t.description.trim().is_empty() { ext.clone() } else { t.description };
+        dialog = dialog.add_filter(&description, &[&ext]);
+    }
     dialog.save_file(move |path| {
         let _ = tx.send(path.map(|p| p.to_string()));
     });
@@ -801,6 +815,12 @@ pub async fn save_file_dialog(
         Ok(path) => Ok(path),
         Err(_) => Err(CommandError::Io("dialog closed unexpectedly".into())),
     }
+}
+
+#[derive(serde::Deserialize)]
+pub struct SaveFileType {
+    pub extension: String,
+    pub description: String,
 }
 
 /// Picks a picture to put in a document (the editor's Image button).

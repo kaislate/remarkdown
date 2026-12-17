@@ -47,6 +47,11 @@ vi.mock('../../src/stores/doc', async () => {
 });
 
 vi.mock('../../src/stores/toasts', () => ({ addToast: vi.fn() }));
+vi.mock('../../src/lib/save', () => ({ copyAnnotationsTo: vi.fn(async () => {}) }));
+vi.mock('../../src/lib/package', () => ({
+  isPackagePath: (p: string) => /\.remd$/i.test(p),
+  exportDocumentTo: vi.fn(async () => ({ packagePath: '/x.remd' })),
+}));
 vi.mock('../../src/stores/recent', () => ({ recordRecent: vi.fn(async () => {}) }));
 
 import { writeDocument } from '../../src/lib/tauri-api';
@@ -56,7 +61,9 @@ import { loadIntoSession } from '../../src/stores/doc';
 import { addToast } from '../../src/stores/toasts';
 import { recordRecent } from '../../src/stores/recent';
 import { activeSession, resetSessionsForTests, sessions } from '../../src/stores/sessions';
-import { newDocument, recoverDrafts, saveDocument, saveDocumentAs } from '../../src/lib/doc-actions';
+import { exportMarkdownCopy, newDocument, recoverDrafts, saveDocument, saveDocumentAs } from '../../src/lib/doc-actions';
+import { copyAnnotationsTo } from '../../src/lib/save';
+import { exportDocumentTo } from '../../src/lib/package';
 
 function docState(path: string, markdown = '') {
   return {
@@ -110,7 +117,13 @@ describe('saveDocumentAs', () => {
 
     const ok = await saveDocumentAs(session!);
     expect(ok).toBe(true);
-    expect(saveFileDialog).toHaveBeenCalledWith('Untitled-1.md', 'md', 'Markdown document', '/appdata/drafts');
+    // A draft's dialog starts where the system would, not in the app's folder,
+    // and offers a package as the other type.
+    expect(saveFileDialog).toHaveBeenCalledWith('Untitled-1.md', 'md', 'Markdown document', null, {
+      moreTypes: [expect.objectContaining({ extension: 'remd' })],
+      title: 'Save as',
+    });
+    expect(copyAnnotationsTo).toHaveBeenCalledWith(session, '/notes/Plan.md', 'sha-new', 21);
     expect(writeDocument).toHaveBeenCalledWith('/notes/Plan.md', '# Hello\n\nFirst draft.', null);
     expect(recordVersion).toHaveBeenCalledWith('/notes/Plan.md', '# Hello\n\nFirst draft.', 'manual', 'saved as');
     expect(recordRecent).toHaveBeenCalledWith('/notes/Plan.md');
@@ -211,5 +224,49 @@ describe('recoverDrafts', () => {
     vi.mocked(listDrafts).mockRejectedValueOnce(new Error('no app data'));
     expect(await recoverDrafts()).toBe(0);
     expect(addToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('Save As, choosing the type', () => {
+  it('a .remd name makes a package and leaves the tab where it is', async () => {
+    const session = get(activeSession);
+    session.doc.set(docState('/notes/a.md', 'text'));
+    vi.mocked(saveFileDialog).mockResolvedValue('/share/a.remd');
+    expect(await saveDocumentAs(session)).toBe(true);
+    expect(exportDocumentTo).toHaveBeenCalledWith(session, '/share/a.remd');
+    expect(writeDocument).not.toHaveBeenCalled();
+    expect(get(session.doc)?.path).toBe('/notes/a.md');
+  });
+
+  it('keeps the draft when its annotations could not go with it', async () => {
+    const session = await newDocument();
+    vi.mocked(copyAnnotationsTo).mockRejectedValueOnce({ Conflict: 'x' });
+    vi.mocked(saveFileDialog).mockResolvedValue('/notes/Plan.md');
+    expect(await saveDocumentAs(session!)).toBe(true);
+    expect(discardDraft).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ kind: 'warning' }));
+  });
+});
+
+describe('exportMarkdownCopy', () => {
+  it('writes the text to another file and stays on the document', async () => {
+    const session = get(activeSession);
+    session.doc.set(docState('/notes/a.md', 'text'));
+    session.editedMarkdown = 'edited text';
+    vi.mocked(saveFileDialog).mockResolvedValue('/out/a copy');
+    expect(await exportMarkdownCopy(session)).toBe(true);
+    expect(saveFileDialog).toHaveBeenCalledWith('a (copy).md', 'md', 'Markdown document', '/notes', { title: 'Export as Markdown' });
+    expect(writeDocument).toHaveBeenCalledWith('/out/a copy.md', 'edited text', null);
+    expect(copyAnnotationsTo).not.toHaveBeenCalled();
+    expect(get(session.doc)?.path).toBe('/notes/a.md');
+  });
+
+  it('refuses to export over the document itself, and needs a document', async () => {
+    const session = get(activeSession);
+    expect(await exportMarkdownCopy(session)).toBe(false);
+    session.doc.set(docState('/notes/a.md', 'text'));
+    vi.mocked(saveFileDialog).mockResolvedValue('/notes/a.md');
+    expect(await exportMarkdownCopy(session)).toBe(false);
+    expect(writeDocument).not.toHaveBeenCalled();
   });
 });

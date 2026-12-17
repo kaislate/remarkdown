@@ -279,6 +279,20 @@
       <button
         role="menuitem"
         class="item"
+        onclick={() => { open = false; void import('../lib/doc-actions').then((m) => m.exportMarkdownCopy()); }}
+      >
+        Export as Markdown…
+      </button>
+      <button
+        role="menuitem"
+        class="item"
+        onclick={() => { open = false; openModal({ kind: 'saving-guide' }); }}
+      >
+        How saving works…
+      </button>
+      <button
+        role="menuitem"
+        class="item"
         onclick={() => { open = false; commandPaletteOpen.set(true); }}
       >
         Commands…

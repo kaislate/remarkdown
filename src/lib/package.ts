@@ -35,20 +35,35 @@ function humanBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Pack the active document (and, by default, the tab's saved text) into a
-// .remd file the user picks. Returns the result, or null when cancelled or
-// failed (already reported with a toast).
+// Pack the active document into a .remd file the user picks (menu →
+// Export as package…). Returns the result, or null when cancelled or failed
+// (already reported with a toast).
 export async function exportCurrentDocument(session: DocSession = get(activeSession)): Promise<ExportResult | null> {
   const current = get(session.doc);
   if (!current) {
     addToast({ kind: 'warning', message: 'Open a document first to share it as a package.' });
     return null;
   }
-  if (session.isDraft) {
-    addToast({ kind: 'warning', message: 'Save the new document before sharing it as a package.' });
+  const base = nameOf(current.path).replace(/\.(md|markdown)$/i, '');
+  let dest: string | null;
+  try {
+    dest = await saveFileDialog(`${base}.remd`, 'remd', 'remarkdown package', session.isDraft ? null : dirOf(current.path) || null, {
+      title: 'Export as package',
+    });
+  } catch (err) {
+    addToast({ kind: 'error', message: `Could not open the Save dialog: ${describeError(err)}` });
     return null;
   }
-  // The package is built from the file on disk: write pending edits first.
+  if (!dest) return null;
+  return exportDocumentTo(session, dest);
+}
+
+// Pack the tab's document into `dest` (".remd" added when missing). The
+// package is built from the file on disk, so pending edits are written
+// first. A new document (a draft) can be packed too: the tab stays a draft.
+export async function exportDocumentTo(session: DocSession, dest: string): Promise<ExportResult | null> {
+  const current = get(session.doc);
+  if (!current) return null;
   if (get(session.editMode)) {
     session.flushPendingEdit?.();
     await savesSettled(session);
@@ -57,15 +72,6 @@ export async function exportCurrentDocument(session: DocSession = get(activeSess
       return null;
     }
   }
-  const base = nameOf(current.path).replace(/\.(md|markdown)$/i, '');
-  let dest: string | null;
-  try {
-    dest = await saveFileDialog(`${base}.remd`, 'remd', 'remarkdown package', dirOf(current.path) || null);
-  } catch (err) {
-    addToast({ kind: 'error', message: `Could not open the Save dialog: ${describeError(err)}` });
-    return null;
-  }
-  if (!dest) return null;
   if (!isPackagePath(dest)) dest += '.remd';
   try {
     const result = await exportPackage(current.path, dest);

@@ -301,6 +301,18 @@ describe('GlassMenu - document actions and Commands', () => {
     expect(get(commandPaletteOpen)).toBe(true);
   });
 
+  it('offers Export as Markdown… and opens the saving guide', async () => {
+    const { activeModal } = await import('../../src/stores/modals');
+    const { get } = await import('svelte/store');
+    const user = userEvent.setup();
+    render(GlassMenu);
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Export as Markdown…' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'How saving works…' }));
+    expect(get(activeModal)).toEqual({ kind: 'saving-guide' });
+    closeModal();
+  });
+
   it('Version history toggles the history panel', async () => {
     const { historyOpen } = await import('../../src/stores/ui');
     const { get } = await import('svelte/store');
