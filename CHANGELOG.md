@@ -4,6 +4,40 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
+## 0.9.4 — 🗂️ Your documents, kept safe
+
+*Released 2026-12-17 · [v0.9.4](https://github.com/kaislate/remarkdown/releases/tag/v0.9.4)*
+
+**Start a document, save it where you like, look back at any earlier version, and send it with everything it needs.** A stable release.
+
+### 📝 New, Save and Save As
+
+- **New document** (Ctrl+N, in the menu and in Commands…) opens a blank page ready to type. Until you name it, it is kept in remarkdown's own folder, so it can never write over one of your files ([#57](https://github.com/kaislate/remarkdown/issues/57)).
+- **Save** (Ctrl+S) and **Save As…** (Ctrl+Shift+S). Save As writes a copy where you choose and the tab moves to it; the original is left as it was.
+- **Nothing unsaved is lost**: a new document still open when the app quits or crashes, or closed before it was saved, opens again at the next launch. Closing one offers **Discard it**, and an empty one is simply removed.
+- **Save edits automatically** can be turned off in Settings → Files. Edits are then written when you Save, leave edit mode or switch tabs.
+
+### 🕰️ Version history
+
+- Every document keeps a **timeline of its saves**: all of the recent ones, one a day for a month, and any you **pin** for good. Open it from the menu (**Version history**, which shows how many are kept).
+- See **what changed** between a version and the one before it, and **bring an earlier version back**. The text it replaces is kept as a version too, so that can be undone.
+
+### 📦 .remd packages
+
+- **Export as package…** puts the document, its annotations, the pictures and files it links, and the notes it embeds (`![[…]]`) into one `.remd` file to send to someone.
+- Opening a `.remd` file (double-click, drag and drop, or **Open a package…**) unpacks it **beside the package**, **into remarkdown's own folder**, or **wherever you choose** (Settings → Files), and every link still works.
+- Every file is **checked against the package's checksums** before it is written, into a temporary folder that only takes its place once all of it is correct. A package that holds links, paths outside itself, names Windows can't open (`CON`, `aux.png`…) or more than 512 MB is refused before anything is written.
+
+### ⌨️ Commands…
+
+- **Commands…** (Ctrl+P, also in the menu) finds every action by name: New, Save, Save As, Version history, packages, zoom and more.
+
+### 🔧 Fixes
+
+- CI: clippy warnings from the new package code, and a timing-sensitive diagram test that could fail on slow Windows runners.
+
+---
+
 ## 0.9.3 — 🤖 Made for working with an assistant
 
 *Released 2026-12-11 · [v0.9.3](https://github.com/kaislate/remarkdown/releases/tag/v0.9.3)*

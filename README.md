@@ -21,17 +21,16 @@
 
 ---
 
-## 🎉 New in 0.9.3: built for working with an assistant
+## 🎉 New in 0.9.4: your documents, kept safe
 
-- **🧠 Notes an assistant can understand.** Annotations carry the lines they cover, and can carry an author, status, tags and replies - and anything else a tool adds is kept, not dropped on save.
-- **📋 Copy for AI.** Right-click a selection (or the page) to copy the file and lines, the quoted words, the surrounding text and the notes already there, as one prompt.
-- **🔒 No silent overwrites.** If another program changes the annotations file while it's open, saving asks first - keep yours (theirs is set aside beside the document) or take theirs.
-- **📝 Review files, both ways.** Export every annotation as a readable review, and import one back, merged by id.
-- **💻 A command line and an MCP server.** `remarkdown-cli --annotations notes.md [--json]`, `--mcp` for AI IDE sessions, and a Download for it in **Settings → About → Command-line & AI tools**.
+- **📝 New, Save and Save As.** `Ctrl+N` starts a blank page, kept in remarkdown until you name it with `Ctrl+S` / `Ctrl+Shift+S`. One still unsaved when the app closes (or crashes) opens again next time.
+- **🕰️ Version history.** Every document keeps a timeline of its saves. See what changed, pin the versions that matter, and bring an earlier one back.
+- **📦 `.remd` packages.** Export a document with its annotations, pictures and embedded notes as one file. Opening one unpacks it beside the package, into the app, or wherever you choose, with every file checked first.
+- **⌨️ Commands…** (`Ctrl+P`) reaches every action by name.
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
-**[Everything in 0.9.3, and every earlier release →](CHANGELOG.md)**
+**[Everything in 0.9.4, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -151,6 +150,9 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
 
 ### 🗂 Tabs and files
 - **Double-click a `.md`** and remarkdown opens that file; if it's already running, it comes to the front.
+- **New document** (`Ctrl+N`), **Save** (`Ctrl+S`) and **Save As…** (`Ctrl+Shift+S`), from the menu too. An unnamed document lives in the app's own folder, never over one of your files, and comes back at the next launch if it wasn't saved. Autosave can be turned off (Settings → Files).
+- **Version history** (menu): a timeline of each document's saves. Compare a version with the one before it, pin it, or bring it back.
+- **`.remd` packages**: *Export as package…* bundles the document, its annotations, linked pictures and files, and the notes it embeds. Opening one (double-click, drag and drop, or *Open a package…*) unpacks it beside the package, in the app's own folder, or where you choose.
 - **Tabs** keep their scroll position, edit mode and undo history.
   - Place them along the top or in a **sidebar on the left**.
   - Hide them with `Ctrl+Shift+B`.
@@ -194,6 +196,8 @@ A colour strip appears above the tools while Highlight or Draw is active. Right-
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl+E` | Edit the document / done editing |
+| `Ctrl+N` | New document |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save / Save As… |
 | `Esc` | Close what's open; leave reader mode |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (annotations outside the editor, text inside it) |
 | `Ctrl+O` | Quick switcher (a note of the vault) |
@@ -317,6 +321,8 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
+- **0.9.4**:
+  - New / Save / Save As with recoverable drafts, version history, `.remd` packages, and Commands… in the menu.
 - **0.9.3**:
   - Annotation metadata and source lines, Copy for AI, review export/import, and conflict-protected annotation saves.
   - A console CLI with an MCP server, downloadable from the app.

@@ -19,8 +19,27 @@
   import { showInFolder, copyPath } from '../lib/file-actions';
   import { platform } from '../lib/platform';
   import type { OpenMode } from '../lib/settings-schema';
+  import { activeSession } from '../stores/sessions';
+  import { listVersions } from '../lib/remd-api';
 
   let open = $state(false);
+
+  // How many versions the shown document has kept, next to "Version history"
+  // so the menu says the timeline exists before anyone opens it. Asked each
+  // time the menu opens; nothing is shown for a draft or when it can't tell.
+  let savedVersions = $state<number | null>(null);
+  $effect(() => {
+    if (!open) return;
+    const session = get(activeSession);
+    const path = get(session.doc)?.path ?? null;
+    savedVersions = null;
+    if (!path || session.isDraft) return;
+    let current = true;
+    listVersions(path)
+      .then((list) => { if (current) savedVersions = list.length; })
+      .catch(() => {});
+    return () => { current = false; };
+  });
   // Read by the tutorial (stores/ui.ts).
   $effect(() => {
     glassMenuOpen.set(open);
@@ -243,8 +262,12 @@
         role="menuitem"
         class="item"
         onclick={() => { open = false; historyOpen.update((v) => !v); }}
+        title="Every save is kept: look back, compare, or restore an earlier version"
       >
         Version history
+        {#if savedVersions}
+          <span class="shortcut" data-testid="history-count">{savedVersions} saved</span>
+        {/if}
       </button>
       <button
         role="menuitem"
