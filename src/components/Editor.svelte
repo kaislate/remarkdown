@@ -533,8 +533,12 @@
     view = null;
   });
 
+  // Focus can move while a component is still rendering (a diagram's
+  // popover focusing its field), when Svelte forbids changing state: note
+  // it just after instead.
   function onEditorFocus(e: FocusEvent) {
-    editorFocused = e.type === 'focusin';
+    const focused = e.type === 'focusin';
+    queueMicrotask(() => { editorFocused = focused; });
   }
 </script>
 
