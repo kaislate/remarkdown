@@ -116,6 +116,9 @@ export function createEditorView(
   // Turns a picture's src (relative to the document) into a URL the
   // window can load; Editor.svelte passes one for the document's folder.
   resolveImage?: (src: string) => string,
+  // Called after every transaction is applied (the line-number column
+  // follows the caret and the edits through it).
+  onTransaction?: (tr: Transaction) => void,
 ): EditorView {
 
   const baseKeys = {
@@ -211,6 +214,7 @@ export function createEditorView(
     dispatchTransaction(tr: Transaction) {
       const newState = view.state.apply(tr);
       view.updateState(newState);
+      onTransaction?.(tr);
       if (tr.docChanged) {
         // Not serialized here: that would cost a pass over the whole
         // document per keystroke. Whoever needs the text (the debounced

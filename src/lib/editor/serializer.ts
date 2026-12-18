@@ -340,10 +340,10 @@ function renderBlock(node: Node, parent: Node, index: number): BlockOut {
 
 const LIST_TYPES = new Set(['bullet_list', 'ordered_list']);
 
-// The body (before footnote definitions) as the whole-document pass would
-// write it, or null when a block falls outside the join model above.
-function serializeBlocks(doc: Node): string | null {
-  const parts: string[] = [];
+// Walks the top-level blocks as the whole-document pass would write them,
+// handing each piece of output (a separator, or a block's own text) to
+// `emit` in order. False when a block falls outside the join model above.
+function walkBlocks(doc: Node, emit: (text: string, index: number | null) => void): boolean {
   let closed: NodeType | null = null;
   // An unclosed block has written: the next one would continue its line.
   let open = false;
@@ -352,24 +352,53 @@ function serializeBlocks(doc: Node): string | null {
     const child = doc.child(i);
     const r = renderBlock(child, doc, i);
     if (!r.wrote) {
-      if (r.out) return null;
+      if (r.out) return false;
       if (r.closed) closed = r.closed;
       continue;
     }
-    if (open) return null;
+    if (open) return false;
     if (closed) {
       const size = LIST_TYPES.has(child.type.name) && closed === child.type ? 3 : 2;
-      parts.push((atBlank ? '' : '\n') + '\n'.repeat(size - 1));
+      emit((atBlank ? '' : '\n') + '\n'.repeat(size - 1), null);
       atBlank = true;
     }
     if (r.out) {
-      parts.push(r.out);
+      emit(r.out, i);
       atBlank = r.out.endsWith('\n');
     }
     closed = r.closed;
     open = !r.closed;
   }
-  return parts.join('');
+  return true;
+}
+
+// The body (before footnote definitions) as the whole-document pass would
+// write it, or null when a block falls outside the join model above.
+function serializeBlocks(doc: Node): string | null {
+  const parts: string[] = [];
+  return walkBlocks(doc, (text) => parts.push(text)) ? parts.join('') : null;
+}
+
+// Where each top-level block's output starts in the saved file.
+export interface BlockPlace {
+  // The block's index among the doc's children.
+  index: number;
+  // 1-based line of the block's first character in serializeDocToMarkdown.
+  line: number;
+  // The block's own output.
+  out: string;
+}
+
+// The blocks that write something, with the line each starts on, or null
+// exactly when serializeDocToMarkdown falls back to the whole-document pass.
+export function blockLayout(doc: Node): BlockPlace[] | null {
+  const places: BlockPlace[] = [];
+  let line = 1;
+  const ok = walkBlocks(doc, (text, index) => {
+    if (index !== null) places.push({ index, line, out: text });
+    for (let k = text.indexOf('\n'); k !== -1; k = text.indexOf('\n', k + 1)) line++;
+  });
+  return ok ? places : null;
 }
 
 // The whole-document pass, kept for the fallback and to check the per-block

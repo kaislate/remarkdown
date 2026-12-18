@@ -41,3 +41,35 @@ describe('Viewer', () => {
     expect(get(currentViewerRoot)).not.toBeNull();
   });
 });
+
+describe('Viewer line numbers', () => {
+  it('Always shows the column in reading mode instead of the hover hint', async () => {
+    const { settings } = await import('../../src/stores/settings');
+    const { DEFAULT_SETTINGS } = await import('../../src/lib/settings-schema');
+    settings.set({ ...DEFAULT_SETTINGS, editLineNumbers: 'always', showSourceLines: true });
+    doc.set({
+      path: '/tmp/a.md', dir: '/tmp', sha256: 'abc', bytes: 0, markdown: 'hello\n',
+      html: '<p data-block-id="p:1" data-src="1-1">hello</p>', plaintext: 'hello', blocks: ['p:1'],
+      sidecarRaw: null,
+    });
+    const { container } = render(Viewer);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.querySelector('.line-numbers')).not.toBeNull();
+    expect(container.querySelector('.source-line-hint')).toBeNull();
+    settings.set({ ...DEFAULT_SETTINGS });
+  });
+
+  it('around the cursor leaves reading mode as it was', async () => {
+    const { settings } = await import('../../src/stores/settings');
+    const { DEFAULT_SETTINGS } = await import('../../src/lib/settings-schema');
+    settings.set({ ...DEFAULT_SETTINGS });
+    doc.set({
+      path: '/tmp/a.md', dir: '/tmp', sha256: 'abc', bytes: 0, markdown: 'hello\n',
+      html: '<p data-block-id="p:1" data-src="1-1">hello</p>', plaintext: 'hello', blocks: ['p:1'],
+      sidecarRaw: null,
+    });
+    const { container } = render(Viewer);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.querySelector('.line-numbers')).toBeNull();
+  });
+});

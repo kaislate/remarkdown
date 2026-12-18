@@ -170,3 +170,17 @@ describe('settings-schema: source lines on hover', () => {
     expect(parseSettings(JSON.stringify({ showSourceLines: true })).showSourceLines).toBe(true);
   });
 });
+
+describe('line numbers settings', () => {
+  it('an older settings file loads with the defaults', () => {
+    const s = parseSettings(JSON.stringify({ theme: 'dark' }));
+    expect(s.editLineNumbers).toBe('cursor');
+    expect(s.lineNumbersSide).toBe('left');
+  });
+
+  it('keeps a saved choice', () => {
+    const s = parseSettings(JSON.stringify({ editLineNumbers: 'always', lineNumbersSide: 'right' }));
+    expect(s.editLineNumbers).toBe('always');
+    expect(s.lineNumbersSide).toBe('right');
+  });
+});

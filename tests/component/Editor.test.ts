@@ -70,3 +70,37 @@ describe('Editor.svelte', () => {
     cleanup();
   });
 });
+
+describe('Editor.svelte line numbers', () => {
+  it('shows the column by default, on the left', async () => {
+    const { settings } = await import('../../src/stores/settings');
+    const { DEFAULT_SETTINGS } = await import('../../src/lib/settings-schema');
+    settings.set({ ...DEFAULT_SETTINGS });
+    const { container } = render(Editor, { props: { initialMarkdown: 'a\n\nb\n', onChange: () => {} } });
+    await tick();
+    const layer = container.querySelector('.line-numbers');
+    expect(layer).not.toBeNull();
+    expect(layer!.getAttribute('data-side')).toBe('left');
+    cleanup();
+  });
+
+  it('follows the side setting', async () => {
+    const { settings } = await import('../../src/stores/settings');
+    const { DEFAULT_SETTINGS } = await import('../../src/lib/settings-schema');
+    settings.set({ ...DEFAULT_SETTINGS, lineNumbersSide: 'right' });
+    const { container } = render(Editor, { props: { initialMarkdown: 'a\n', onChange: () => {} } });
+    await tick();
+    expect(container.querySelector('.line-numbers')!.getAttribute('data-side')).toBe('right');
+    cleanup();
+  });
+
+  it('draws nothing when off', async () => {
+    const { settings } = await import('../../src/stores/settings');
+    const { DEFAULT_SETTINGS } = await import('../../src/lib/settings-schema');
+    settings.set({ ...DEFAULT_SETTINGS, editLineNumbers: 'off' });
+    const { container } = render(Editor, { props: { initialMarkdown: 'a\n', onChange: () => {} } });
+    await tick();
+    expect(container.querySelector('.line-numbers')).toBeNull();
+    cleanup();
+  });
+});

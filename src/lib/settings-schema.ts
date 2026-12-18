@@ -130,6 +130,13 @@ export const SettingsSchema = z.object({
   // (SourceLineHint.svelte), for matching what another tool points at.
   showSourceLines: z.boolean(),
 
+  // Line numbers beside the text while editing (LineNumbers.svelte): the
+  // caret's line and those near it, every line, or none. 'always' also
+  // shows them in reading mode.
+  editLineNumbers: z.enum(['off', 'cursor', 'always']),
+  // Which side of the text that column sits on.
+  lineNumbersSide: z.enum(['left', 'right']),
+
   // First-run "How do you want to use remarkdown?" has been answered.
   onboardingCompleted: z.boolean(),
 
@@ -191,6 +198,8 @@ export const DEFAULT_SETTINGS: Settings = {
   remarkContextStopAtListItem: true,
   marginaliaEnabled: false,
   showSourceLines: false,
+  editLineNumbers: 'cursor',
+  lineNumbersSide: 'left',
   onboardingCompleted: false,
   whatsNewSeen: '',
 };

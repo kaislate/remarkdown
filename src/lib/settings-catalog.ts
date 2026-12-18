@@ -193,6 +193,22 @@ export const OPTIONS: OptionDef[] = [
     control: { type: 'switch', key: 'showSourceLines' },
     keywords: 'line numbers gutter source lines reference go to',
   },
+  {
+    id: 'setting-edit-line-numbers', section: 'reading', title: 'Line numbers while editing', depiction: 'edit-line-numbers',
+    description: "Shows which lines of the file you're on. Around the cursor shows the nearby lines; Always shows them all, in reading too.",
+    control: {
+      type: 'segmented', key: 'editLineNumbers',
+      options: [{ value: 'off', label: 'Off' }, { value: 'cursor', label: 'Around the cursor' }, { value: 'always', label: 'Always' }],
+    },
+    keywords: 'line numbers gutter edit cursor',
+  },
+  {
+    id: 'setting-line-numbers-side', section: 'reading', title: 'Line numbers side', depiction: 'line-numbers-side',
+    description: 'Which side of the text the numbers sit on.',
+    control: { type: 'segmented', key: 'lineNumbersSide', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] },
+    visible: (s) => s.editLineNumbers !== 'off',
+    keywords: 'line numbers gutter edit cursor',
+  },
 
   // Tabs & files
   {
