@@ -76,7 +76,6 @@
     display: flex;
     align-items: center;
     transition: transform 220ms cubic-bezier(0.22, 0.9, 0.3, 1);
-    will-change: transform;
   }
   .line-numbers[data-side='left'] .row { justify-content: flex-end; right: 14px; }
   .line-numbers[data-side='right'] .row { justify-content: flex-start; left: 14px; }
