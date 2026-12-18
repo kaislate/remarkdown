@@ -204,6 +204,7 @@ function splitLines(text: string): string[] {
 // The whole document against a whole markdown text (its line 1 is the
 // file's line 1).
 export function matchText(doc: Node, text: string): LineMap {
+  lineMapWork.textsMatched += 1;
   try {
     const m = new Matcher(splitLines(text), 1);
     doc.forEach((child, offset) => m.visit(child, offset, true));
@@ -225,9 +226,9 @@ export function matchBlock(block: Node, text: string): LineMap {
   }
 }
 
-// Counts blocks actually matched (memo misses), so tests can check how much
+// Counts blocks matched (memo misses) and whole texts matched, so tests can check how much
 // work an edit costs.
-export const lineMapWork = { blocksMatched: 0 };
+export const lineMapWork = { blocksMatched: 0, textsMatched: 0 };
 
 // Per block Node: its entries relative to its own output and position. An
 // edit makes a new Node only for the block it touched (the serializer keeps
