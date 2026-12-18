@@ -12,6 +12,7 @@
 // serializer would save (afterwards; see serializerLineMap).
 
 import type { Node } from 'prosemirror-model';
+import { blockLayout, serializeDocToMarkdown } from './serializer';
 
 export interface LineEntry {
   // 1-based line of the file.
@@ -222,4 +223,36 @@ export function matchBlock(block: Node, text: string): LineMap {
   } catch {
     return [];
   }
+}
+
+// Counts blocks actually matched (memo misses), so tests can check how much
+// work an edit costs.
+export const lineMapWork = { blocksMatched: 0 };
+
+// Per block Node: its entries relative to its own output and position. An
+// edit makes a new Node only for the block it touched (the serializer keeps
+// its output the same way), so the rest come from here.
+const blockEntries = new WeakMap<Node, LineMap>();
+
+// The lines of the file the editor would save now. Each block is matched
+// against its own output and placed where the serializer puts it; a
+// document the per-block serializer can't join is matched as a whole.
+export function serializerLineMap(doc: Node): LineMap {
+  const layout = blockLayout(doc);
+  if (!layout) return matchText(doc, serializeDocToMarkdown(doc));
+  const starts: number[] = [];
+  doc.forEach((_child, offset) => starts.push(offset));
+  const out: LineMap = [];
+  for (const place of layout) {
+    const block = doc.child(place.index);
+    let rel = blockEntries.get(block);
+    if (!rel) {
+      lineMapWork.blocksMatched += 1;
+      rel = matchBlock(block, place.out);
+      blockEntries.set(block, rel);
+    }
+    const start = starts[place.index];
+    for (const e of rel) out.push({ line: place.line + e.line, pos: start + e.pos });
+  }
+  return out;
 }
