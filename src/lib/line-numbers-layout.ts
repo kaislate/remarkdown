@@ -40,12 +40,14 @@ export function falloff(d: number): { scale: number; opacity: number } {
 }
 
 // Two numbers on one screen row (a code fence and the code's first line):
-// keep the later, which is the line the text on that row is on.
+// keep the later, which is the line the text on that row is on. One line
+// named twice (a list and its first item start on the same line): keep the
+// later row, the innermost block's.
 function oneperRow(placed: PlacedLine[]): PlacedLine[] {
   const out: PlacedLine[] = [];
   for (const p of placed) {
     const last = out[out.length - 1];
-    if (last && Math.abs(p.y - last.y) <= SAME_ROW_PX) out[out.length - 1] = p;
+    if (last && (Math.abs(p.y - last.y) <= SAME_ROW_PX || p.line === last.line)) out[out.length - 1] = p;
     else out.push(p);
   }
   return out;

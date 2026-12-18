@@ -56,14 +56,15 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    width: 40px;
+    /* The page's side margin (48px), the numbers kept clear of the text. */
+    width: 48px;
     pointer-events: none;
     user-select: none;
     z-index: 1;
     transition: opacity 320ms ease;
   }
-  .line-numbers[data-side='left'] { left: 2px; }
-  .line-numbers[data-side='right'] { right: 2px; }
+  .line-numbers[data-side='left'] { left: 0; }
+  .line-numbers[data-side='right'] { right: 0; }
   .line-numbers.dimmed { opacity: 0.25; }
 
   .row {
@@ -77,13 +78,13 @@
     transition: transform 220ms cubic-bezier(0.22, 0.9, 0.3, 1);
     will-change: transform;
   }
-  .line-numbers[data-side='left'] .row { justify-content: flex-end; }
-  .line-numbers[data-side='right'] .row { justify-content: flex-start; }
+  .line-numbers[data-side='left'] .row { justify-content: flex-end; right: 14px; }
+  .line-numbers[data-side='right'] .row { justify-content: flex-start; left: 14px; }
 
   .num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: 13px;
     line-height: 1;
     letter-spacing: 0.02em;
     color: var(--fg-2);
