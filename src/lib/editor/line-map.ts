@@ -51,6 +51,11 @@ export function probeOf(text: string): string {
   return cut > 0 ? w.slice(0, cut) : w.slice(0, PROBE_MAX);
 }
 
+// `text` begins with the words `start`, ending at a word boundary.
+function startsWords(text: string, start: string): boolean {
+  return !!start && text.startsWith(start) && (text.length === start.length || text[start.length] === ' ');
+}
+
 // One is the start of the other, ending at a word boundary.
 function agrees(line: string, probe: string): boolean {
   if (!line || !probe) return false;
@@ -62,6 +67,7 @@ const FENCE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}|~{3,})/;
 const CALLOUT = /\[!\w+\]/;
 const FENCE_LOOKAHEAD = 4;
 const CALLOUT_LOOKAHEAD = 2;
+const FIND_AHEAD = 200;
 
 class Matcher {
   readonly out: LineEntry[] = [];
@@ -83,9 +89,31 @@ class Matcher {
     this.out.push({ line: this.base + i, pos });
   }
 
+  // A row's words are looked for at most FIND_AHEAD lines on: a row that
+  // isn't in the file (an edit, words the matcher can't read) costs a
+  // bounded search, and can't land on a far-off copy of its words.
   private find(probe: string): number {
-    for (let i = this.c; i < this.lines.length; i++) if (agrees(this.normAt(i), probe)) return i;
+    const end = Math.min(this.lines.length, this.c + FIND_AHEAD);
+    for (let i = this.c; i < end; i++) if (agrees(this.normAt(i), probe)) return i;
     return -1;
+  }
+
+  // A row found on line `i` may go on over the next lines (a paragraph
+  // wrapped in the file): the line after the last one that carries on its
+  // words. Those lines are its own, never the start of the next row.
+  private pastWrapped(i: number, words: string): number {
+    const first = this.normAt(i);
+    if (!startsWords(words, first)) return i + 1;
+    let used = first.length;
+    let j = i + 1;
+    while (j < this.lines.length) {
+      const next = this.normAt(j);
+      const rest = words.slice(used).trimStart();
+      if (!next || !startsWords(rest, next)) break;
+      used = words.length - rest.length + next.length;
+      j++;
+    }
+    return j;
   }
 
   private nextNonBlank(): number {
@@ -146,7 +174,7 @@ class Matcher {
         const i = this.find(probe);
         if (i >= 0) {
           this.emit(i, segStart);
-          this.c = i + 1;
+          this.c = this.pastWrapped(i, words(text.toLowerCase()));
         }
       } else if (first && topLevel) {
         // Nothing to read (a picture alone, an empty line): the block's
@@ -162,6 +190,12 @@ class Matcher {
         segStart = pos + 1 + offset + child.nodeSize;
       } else if (child.isText) {
         text += child.text;
+      } else if (child.type.name === 'math_inline') {
+        // The file has the formula's source there ($x$): its words count.
+        text += ` ${String(child.attrs.tex ?? '')} `;
+      } else if (child.type.name === 'image') {
+        // …and a picture's description (![a cat](cat.png)).
+        text += ` ${String(child.attrs.alt ?? '')} `;
       }
     });
     flush();

@@ -62,6 +62,36 @@ describe('matchText', () => {
     expect(lines('a\n\nb\n', 'a\r\n\r\nb\r\n')).toEqual([1, 3]);
   });
 
+  it("a wrapped paragraph's later lines are never taken for the next row", () => {
+    const md = [
+      'Installing the tool takes a minute or two, and once it is done',
+      'the rest of the setup follows.',
+      '',
+      'The rest of the setup follows a simple pattern.',
+      '',
+      '- First item that wraps onto a second line because it is long and',
+      '  it keeps going',
+      '- It keeps going until the end',
+      '',
+    ].join('\n');
+    expect(lines(md)).toEqual([1, 4, 6, 8]);
+  });
+
+  it('rows starting with a formula or a picture are found', () => {
+    expect(lines('Where $x$ is fine.\n\nmid\n\nWhere is fine.\n')).toEqual([1, 3, 5]);
+    expect(lines('![a cat](cat.png) sits here\n\nnext\n')).toEqual([1, 3]);
+  });
+
+  it('a row that is not in the file costs a bounded search', () => {
+    const items = Array.from({ length: 4500 }, (_, i) => `- item number ${i} with some words`);
+    const md = items.join('\n') + '\n';
+    const doc = parseMarkdownToDoc(md);
+    const other = items.map((l) => l.replace('item', 'thing')).join('\n') + '\n';
+    const t = performance.now();
+    expect(matchText(doc, other)).toEqual([]);
+    expect(performance.now() - t).toBeLessThan(150);
+  });
+
   it('never throws', () => {
     expect(matchText(parseMarkdownToDoc('# x\n'), '')).toEqual([]);
   });
