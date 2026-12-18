@@ -625,6 +625,7 @@
             {#key $activeSession.id + ($doc?.path ?? '') + ($doc?.sha256 ?? '') + ($doc?.loadId ?? '')}
               <Editor
                 initialMarkdown={$activeSession.editedMarkdown ?? $doc.markdown}
+                diskMarkdown={$activeSession.editedMarkdown == null ? $doc.markdown : undefined}
                 onChange={onEditorChange}
                 session={$activeSession}
               />
