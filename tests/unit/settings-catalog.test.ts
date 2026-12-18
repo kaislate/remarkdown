@@ -59,3 +59,28 @@ describe('the source-lines option', () => {
     expect(o?.control).toEqual({ type: 'switch', key: 'showSourceLines' });
   });
 });
+
+describe('the line numbers options', () => {
+  it('default to around the cursor, on the left', () => {
+    expect(DEFAULT_SETTINGS.editLineNumbers).toBe('cursor');
+    expect(DEFAULT_SETTINGS.lineNumbersSide).toBe('left');
+  });
+
+  it('live under Reading', () => {
+    for (const id of ['setting-edit-line-numbers', 'setting-line-numbers-side']) {
+      expect(OPTIONS.find((o) => o.id === id)?.section).toBe('reading');
+    }
+  });
+
+  it('are found by "gutter"', () => {
+    const ids = searchOptions('gutter').map((o) => o.id);
+    expect(ids).toContain('setting-edit-line-numbers');
+    expect(ids).toContain('setting-line-numbers-side');
+  });
+
+  it('hide the side when line numbers are off', () => {
+    const side = OPTIONS.find((o) => o.id === 'setting-line-numbers-side')!;
+    expect(side.visible?.({ ...DEFAULT_SETTINGS, editLineNumbers: 'off' })).toBe(false);
+    expect(side.visible?.(DEFAULT_SETTINGS)).toBe(true);
+  });
+});
