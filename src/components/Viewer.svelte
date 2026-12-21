@@ -9,6 +9,7 @@
   import MermaidRenderer from './MermaidRenderer.svelte';
   import MarginaliaColumn from './MarginaliaColumn.svelte';
   import SourceLineHint from './SourceLineHint.svelte';
+  import ReaderLineNumbers from './ReaderLineNumbers.svelte';
   import { readerMode } from '../stores/reader-mode';
   import { reattachTarget, cancelReattach } from '../stores/reattach';
   import { createAnchor, rangeTouchesDiagram, DIAGRAM_ANNOTATION_HINT } from '../lib/anchoring';
@@ -607,7 +608,11 @@
         </article>
         {#if !$editMode}
           <MermaidRenderer {articleEl} />
-          {#if $settings.showSourceLines && articleEl}<SourceLineHint root={articleEl} />{/if}
+          {#if $settings.editLineNumbers === 'always' && articleEl}
+            <ReaderLineNumbers root={articleEl} side={$settings.lineNumbersSide} />
+          {:else if $settings.showSourceLines && articleEl}
+            <SourceLineHint root={articleEl} />
+          {/if}
           <HighlightLayer />
           <NoteLayer />
           <!-- Marginalia hugs the text-frame's right edge (left:100% + 32px
@@ -625,6 +630,7 @@
             {#key $activeSession.id + ($doc?.path ?? '') + ($doc?.sha256 ?? '') + ($doc?.loadId ?? '')}
               <Editor
                 initialMarkdown={$activeSession.editedMarkdown ?? $doc.markdown}
+                diskMarkdown={$activeSession.editedMarkdown == null ? $doc.markdown : undefined}
                 onChange={onEditorChange}
                 session={$activeSession}
               />

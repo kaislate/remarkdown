@@ -4,6 +4,17 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
+## Unreleased
+
+### 🔢 Line numbers while editing
+
+- **Edit mode shows which lines of the file you're on.** The line with the cursor is numbered, and so are the ten lines above and below it. The numbers get smaller and fainter the further they are from the cursor, and glide to their new sizes as you move.
+- They are the lines of the file itself. Until you change something they match the file as it is on disk, the same ones reading mode shows. Once you edit, they follow what remarkdown saves.
+- **Settings → Reading → Line numbers while editing:** *Off*, *Around the cursor* (the default) or *Always*. *Always* numbers every line, and shows numbers in reading mode too.
+- **Line numbers side:** the column sits to the left of the text, or to the right.
+
+---
+
 ## 0.9.4 — 🗂️ Your documents, kept safe
 
 *Released 2026-12-17 · [v0.9.4](https://github.com/kaislate/remarkdown/releases/tag/v0.9.4)*

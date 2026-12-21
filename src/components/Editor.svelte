@@ -31,6 +31,11 @@
   import type { DocSession } from '../stores/sessions';
   import { onBeforeSwitch } from '../stores/tabs';
   import { currentEditorRoot } from '../stores/viewport';
+  import { settings } from '../stores/settings';
+  import LineNumbers from './LineNumbers.svelte';
+  import { createLineColumn, type LineColumn } from '../lib/editor/line-column';
+  import { rowMiddle } from '../lib/editor/row-middle';
+  import type { ShownLine } from '../lib/line-numbers-layout';
 
   interface Props {
     initialMarkdown: string;
@@ -40,8 +45,68 @@
     // the editor state on it, and a later mount resumes from that state
     // (document, selection, undo history) instead of re-parsing markdown.
     session?: DocSession;
+    // The file as it is on disk, when the editor opens on exactly that (no
+    // unsaved edits carried over): line numbers are its lines until the
+    // first change.
+    diskMarkdown?: string;
   }
-  let { initialMarkdown, onChange, session }: Props = $props();
+  let { initialMarkdown, onChange, session, diskMarkdown }: Props = $props();
+
+  // Line numbers beside the text (LineNumbers.svelte, line-column.ts).
+  let lineColumn: LineColumn | null = null;
+  let numberLines = $state<ShownLine[]>([]);
+  let editorFocused = $state(false);
+  let scroller: HTMLElement | null = null;
+  let surfaceResize: ResizeObserver | null = null;
+  const lineMode = $derived($settings.editLineNumbers);
+
+  function rowY(pos: number): number | null {
+    const v = view;
+    if (!v || !parentEl) return null;
+    try {
+      return rowMiddle(v, pos) - parentEl.getBoundingClientRect().top;
+    } catch {
+      return null;
+    }
+  }
+
+  function visibleBand() {
+    const top = parentEl?.getBoundingClientRect().top ?? 0;
+    const r = scroller?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    return { top: r.top - top, bottom: r.bottom - top };
+  }
+
+  const refreshNumbers = () => lineColumn?.refresh();
+
+  function startLineNumbers() {
+    if (!view || lineColumn) return;
+    lineColumn = createLineColumn({
+      view,
+      diskText: diskMarkdown ?? null,
+      mode: () => (get(settings).editLineNumbers === 'always' ? 'always' : 'cursor'),
+      rowY,
+      band: visibleBand,
+      onLines: (l) => { numberLines = l; },
+    });
+    lineColumn.refresh();
+  }
+
+  function stopLineNumbers() {
+    lineColumn?.destroy();
+    lineColumn = null;
+    numberLines = [];
+  }
+
+  // On, off, or switched between around-the-cursor and always.
+  $effect(() => {
+    const mode = lineMode;
+    if (!view) return;
+    if (mode === 'off') stopLineNumbers();
+    else {
+      startLineNumbers();
+      lineColumn?.refresh();
+    }
+  });
 
   let parentEl = $state<HTMLDivElement | null>(null);
   let view: EditorView | null = null;
@@ -391,7 +456,18 @@
       updateBubble();
       updateTableMenu();
       updateBlockStyle();
-    }, session?.editorState ?? undefined, (src) => resolveImageSrc(src, docDir(), toAssetUrl));
+    }, session?.editorState ?? undefined, (src) => resolveImageSrc(src, docDir(), toAssetUrl), (tr) => lineColumn?.transaction(tr));
+    editorFocused = view.hasFocus();
+    view.dom.addEventListener('focusin', onEditorFocus);
+    view.dom.addEventListener('focusout', onEditorFocus);
+    scroller = parentEl.closest<HTMLElement>('.scroll');
+    scroller?.addEventListener('scroll', refreshNumbers, { passive: true });
+    window.addEventListener('resize', refreshNumbers);
+    if (typeof ResizeObserver === 'function') {
+      surfaceResize = new ResizeObserver(refreshNumbers);
+      surfaceResize.observe(parentEl);
+    }
+    if (get(settings).editLineNumbers !== 'off') startLineNumbers();
     updateBlockStyle();
     currentEditorRoot.set(view.dom);
     // A template from the command palette: parsed as Markdown and put in at
@@ -447,14 +523,36 @@
     document.removeEventListener('selectionchange', onSelectionChange);
     // Only clear it if it's still ours (a remount may have set the next one).
     if (view && get(currentEditorRoot) === view.dom) currentEditorRoot.set(null);
+    stopLineNumbers();
+    scroller?.removeEventListener('scroll', refreshNumbers);
+    window.removeEventListener('resize', refreshNumbers);
+    surfaceResize?.disconnect();
+    view?.dom.removeEventListener('focusin', onEditorFocus);
+    view?.dom.removeEventListener('focusout', onEditorFocus);
     view?.destroy();
     view = null;
   });
+
+  // Focus can move while a component is still rendering (a diagram's
+  // popover focusing its field), when Svelte forbids changing state: note
+  // it just after instead.
+  function onEditorFocus(e: FocusEvent) {
+    const focused = e.type === 'focusin';
+    queueMicrotask(() => { editorFocused = focused; });
+  }
 </script>
 
 <div class="editor-shell">
   <EditorToolbar onInsert={onToolbarInsert} {blockStyle} {onBlockStyle} />
-  <div class="editor-surface" bind:this={parentEl}></div>
+  <div class="editor-surface" bind:this={parentEl}>
+    {#if lineMode !== 'off'}
+      <LineNumbers
+        lines={numberLines}
+        side={$settings.lineNumbersSide}
+        dimmed={lineMode === 'cursor' && !editorFocused}
+      />
+    {/if}
+  </div>
   {#if sourceOpen}
     <div class="source-panel" role="region" aria-label="Markdown source">
       <header>

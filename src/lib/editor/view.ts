@@ -116,6 +116,9 @@ export function createEditorView(
   // Turns a picture's src (relative to the document) into a URL the
   // window can load; Editor.svelte passes one for the document's folder.
   resolveImage?: (src: string) => string,
+  // Called after every transaction is applied (the line-number column
+  // follows the caret and the edits through it).
+  onTransaction?: (tr: Transaction) => void,
 ): EditorView {
 
   const baseKeys = {
@@ -209,9 +212,12 @@ export function createEditorView(
       image: (node, editorView, getPos) => new ImageView(node, editorView, getPos, resolveImage),
     },
     dispatchTransaction(tr: Transaction) {
-      const newState = view.state.apply(tr);
+      // applyTransaction also gives the transactions plugins appended
+      // (fixTables): the line-number column maps positions through each.
+      const { state: newState, transactions } = view.state.applyTransaction(tr);
       view.updateState(newState);
-      if (tr.docChanged) {
+      if (onTransaction) for (const t of transactions) onTransaction(t);
+      if (transactions.some((t) => t.docChanged)) {
         // Not serialized here: that would cost a pass over the whole
         // document per keystroke. Whoever needs the text (the debounced
         // save, a flush) reads it, once.

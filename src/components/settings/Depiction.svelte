@@ -307,6 +307,21 @@
     <rect x="40" y="36" width="54" height="3" rx="1.5" class="ln ctx" /><rect x="40" y="44" width="44" height="3" rx="1.5" class="ln ctx" />
     <text x="34" y="44" text-anchor="end" class="srcline">L5–6</text>
 
+  {:else if name === 'edit-line-numbers' || name === 'line-numbers-side'}
+    {@const right = name === 'line-numbers-side' && str(value, 'left') === 'right'}
+    {@const colX = right ? 94 : 18}
+    {@const textX = right ? 16 : 30}
+    {#each [-3, -2, -1, 0, 1, 2, 3] as d, i (d)}
+      {@const y = 35 + d * 7}
+      {@const k = Math.abs(d)}
+      <rect x={textX} y={y - 2} width={[60, 52, 64, 56, 48, 62, 54][i]} height="3" rx="1.5" class="ln" class:ctx={d === 0} />
+      <text
+        x={colX} y={y + 2} text-anchor={right ? 'start' : 'end'}
+        class="lnum" class:now={d === 0}
+        style={`font-size:${7 - k * 0.9}px;opacity:${0.95 - k * 0.25}`}
+      >{12 + d}</text>
+    {/each}
+
   {:else if name === 'shapes'}
     <path d="M56 18 C 72 16, 78 30, 74 40 C 70 52, 44 54, 38 42 C 33 31, 42 19, 58 20" class="stroke wobbly" />
     <ellipse cx="56" cy="35" rx="19" ry="17" class="stroke clean" />
@@ -363,6 +378,9 @@
   .acc { fill: var(--accent); }
   .wm { font: 700 13px var(--font-sans); fill: var(--fg-1); letter-spacing: 1px; }
   .srcline { font: 500 8px var(--font-mono); fill: var(--fg-2); }
+  .lnum { font-family: var(--font-mono); font-variant-numeric: tabular-nums; fill: var(--fg-2); transition: opacity 0.3s; }
+  .lnum.now { fill: var(--accent); font-weight: 600; }
+  .playing .lnum { animation: fadein 2.4s ease-in-out infinite; }
   .playing .srcline { animation: fadein 2.4s ease-in-out infinite; }
   .big { font: 600 16px var(--font-serif); fill: var(--fg-0); }
   .zoom { transform-origin: 56px 38px; transition: transform 0.3s ease; }
