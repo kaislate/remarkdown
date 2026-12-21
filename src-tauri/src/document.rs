@@ -154,13 +154,32 @@ fn check_sidecar_unchanged(sc: &Path, expected: &SidecarExpect) -> Result<(), Co
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
+    hex(&hasher.finalize())
 }
 
 pub fn sha256_of_reader(mut reader: impl std::io::Read) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
-    std::io::copy(&mut reader, &mut hasher)?;
-    Ok(format!("{:x}", hasher.finalize()))
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+// Lowercase hex, two digits a byte (a digest's usual spelling).
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(s, "{b:02x}");
+    }
+    s
 }
 // A document's bytes, refused the way read_document refuses them.
 fn read_document_bytes(md_path: &Path) -> Result<Vec<u8>, CommandError> {
@@ -263,3 +282,21 @@ pub enum SidecarExpect {
     Any,
 }
 
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    // The spelling stored in sidecars and version history: lowercase hex of
+    // the SHA-256, the same for bytes and for a reader.
+    #[test]
+    fn sha256_is_the_standard_lowercase_hex() {
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(sha256_hex(b"abc"), abc);
+        assert_eq!(sha256_of_reader(&b"abc"[..]).unwrap(), abc);
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+}
