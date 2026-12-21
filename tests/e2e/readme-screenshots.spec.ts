@@ -101,6 +101,12 @@ const shot = (page: Page, name: string, jpeg = false) => page.screenshot(
   jpeg ? { path: `${OUT}/${name}.jpg`, type: 'jpeg', quality: 85 } : { path: `${OUT}/${name}.png` },
 );
 
+// The line numbers are small beside the text: their shots are cut to the
+// part of the window that shows them, so they can be read in the README.
+const PAGE_CLIP = { x: 142, y: 440, width: 828, height: 450 };
+const cropped = (page: Page, name: string, clip: { x: number; y: number; width: number; height: number }) =>
+  page.screenshot({ path: `${OUT}/${name}.png`, clip });
+
 test.describe('README screenshots', () => {
   test.skip(() => !process.env.GENERATE_README_SHOTS, 'set GENERATE_README_SHOTS=1 to regenerate');
 
@@ -139,6 +145,36 @@ test.describe('README screenshots', () => {
     await expect(dialog.getByRole('heading', { level: 3 })).toHaveText('What is a .remd file?');
     await page.waitForTimeout(800);
     await shot(page, 'saving-guide');
+  });
+
+  test('line numbers around the cursor', async ({ page }) => {
+    await open(page, { ...BASE, openInEditMode: true, hideAnnotationControls: true, marginaliaEnabled: false, editLineNumbers: 'cursor' });
+    await page.locator('.editor-surface .ProseMirror li', { hasText: 'Stop at the end of each section' }).click();
+    await page.keyboard.press('End');
+    await expect(page.locator('.editor-surface .line-numbers .num.current')).toBeVisible();
+    await page.waitForTimeout(800); // the numbers settle into their sizes
+    await cropped(page, 'line-numbers', PAGE_CLIP);
+  });
+
+  test('line numbers always, in reading', async ({ page }) => {
+    await open(page, { ...BASE, hideAnnotationControls: true, marginaliaEnabled: false, editLineNumbers: 'always' });
+    await expect(page.locator('.text-frame .line-numbers .num').first()).toBeVisible();
+    await page.waitForTimeout(800);
+    await cropped(page, 'line-numbers-always', PAGE_CLIP);
+  });
+
+  test('line numbers settings', async ({ page }) => {
+    await open(page, BASE);
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: /settings/i }).click();
+    const win = page.getByRole('dialog', { name: 'Settings' });
+    await win.getByRole('button', { name: 'Reading', exact: true }).click();
+    const option = win.locator('#setting-edit-line-numbers');
+    await option.scrollIntoViewIfNeeded();
+    await option.evaluate((el) => el.closest('.option-card, [class*="card"]')?.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(800);
+    const box = (await win.boundingBox())!;
+    await cropped(page, 'line-numbers-settings', { x: box.x + 190, y: 420, width: box.width - 190, height: 325 });
   });
 
   test('commands', async ({ page }) => {

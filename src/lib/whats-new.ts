@@ -9,7 +9,7 @@
 import type { Settings } from './settings-schema';
 import { formatShortcut } from './shortcuts';
 
-export const WHATS_NEW_VERSION = '0.9.4';
+export const WHATS_NEW_VERSION = '0.9.5';
 
 export interface WhatsNewPage {
   id: string;
@@ -18,34 +18,29 @@ export interface WhatsNewPage {
   // What it looks like in practice, shown as a small code chip.
   example?: string;
   depiction: string;
-  // 'go-to': a button that opens Go to…; 'line-numbers': the setting's switch.
-  action?: 'go-to' | 'line-numbers';
+  // 'go-to': a button that opens Go to…; 'line-numbers': the hover
+  // setting's switch; 'edit-line-numbers' / 'line-numbers-side': a choice
+  // between that setting's options.
+  action?: 'go-to' | 'line-numbers' | 'edit-line-numbers' | 'line-numbers-side';
 }
 
 // Built when shown, so shortcuts read the way this computer spells them.
 export function whatsNewPages(): WhatsNewPage[] {
   return [
     {
-      id: 'new-save',
-      title: 'New, Save and Save As',
+      id: 'edit-line-numbers',
+      title: 'Line numbers while you edit',
       body:
-        `Start a page from the menu or with ${formatShortcut('Ctrl+N')}. It is kept safe in remarkdown until you choose a name and a place with Save (${formatShortcut('Ctrl+S')}) or Save As (${formatShortcut('Ctrl+Shift+S')}) - and if the app closes first, it opens again next time. Prefer to save by hand? Turn off "Save edits automatically" in Settings.`,
-      depiction: 'autosave',
+        `Press ${formatShortcut('Ctrl+E')} to edit and the line you're on is numbered, with the ten above and below it fading out as they get further away. They are the lines of the file itself, so a line someone mentions ("see line 42") is easy to find. Choose Always to number every line, in reading mode too.`,
+      depiction: 'edit-line-numbers',
+      action: 'edit-line-numbers',
     },
     {
-      id: 'history',
-      title: 'A history of every document',
-      body:
-        "Saves are kept in the document's history - all the recent ones, then one a day for a month, and any you pin for good. Menu → Version history shows them as a timeline: see what changed and bring an earlier version back. What was there before is kept too, so going back can be undone.",
-      depiction: 'history',
-    },
-    {
-      id: 'packages',
-      title: 'Share a document with everything it needs',
-      body:
-        'Menu → Export as package… puts the document, its annotations, its pictures and the notes it embeds into one .remd file. Opening one unpacks it beside the package, into remarkdown, or wherever you choose (Settings → Files), and every link still works.',
-      example: 'Trip notes.remd',
-      depiction: 'remd-open',
+      id: 'line-numbers-side',
+      title: 'On the left, or the right',
+      body: 'The numbers sit in a column beside the text. Put it on whichever side you like.',
+      depiction: 'line-numbers-side',
+      action: 'line-numbers-side',
     },
   ];
 }
@@ -53,8 +48,7 @@ export function whatsNewPages(): WhatsNewPage[] {
 export const WHATS_NEW_PAGES = whatsNewPages();
 
 // The rest of this version, in a line, under the last page.
-export const ALSO_NEW =
-  `Also in 0.9.4: Commands… (${formatShortcut('Ctrl+P')}) reaches every action by name, and opening a .remd package checks every file it holds before anything is written.`;
+export const ALSO_NEW = 'Both are in Settings → Reading, under Line numbers while editing.';
 
 // -1, 0 or 1, comparing dotted version numbers part by part ("v" ignored,
 // missing parts are 0, an empty version is older than any other).

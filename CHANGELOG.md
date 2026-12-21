@@ -4,7 +4,11 @@ What changed in each version of remarkdown, newest first. The same notes appear 
 
 ---
 
-## Unreleased
+## 0.9.5 — 🔢 Line numbers while editing
+
+*Released 2026-12-21 · [v0.9.5](https://github.com/kaislate/remarkdown/releases/tag/v0.9.5)*
+
+**See which lines of the file you're editing.** A stable release.
 
 ### 🔢 Line numbers while editing
 

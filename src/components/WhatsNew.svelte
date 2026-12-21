@@ -14,6 +14,7 @@
   import { savingGuidePages, SAVING_GUIDE_TITLE } from '../lib/guides';
   import Depiction from './settings/Depiction.svelte';
   import { focusTrap } from '../lib/focus-trap';
+  import type { Settings } from '../lib/settings-schema';
 
   const isWhatsNew = $derived($activeModal?.kind === 'whats-new');
   const isGuide = $derived($activeModal?.kind === 'saving-guide');
@@ -48,6 +49,17 @@
   const openHistory = () => historyOpen.set(true);
   const exportPackage = () => void import('../lib/package').then((m) => m.exportCurrentDocument());
 
+  // A page's choice between a setting's options (as in Settings).
+  const LINE_NUMBER_MODES = [
+    { value: 'off', label: 'Off' },
+    { value: 'cursor', label: 'Around the cursor' },
+    { value: 'always', label: 'Always' },
+  ];
+  const LINE_NUMBER_SIDES = [
+    { value: 'left', label: 'Left' },
+    { value: 'right', label: 'Right' },
+  ];
+
   function onKeydown(e: KeyboardEvent) {
     if (!isOpen) return;
     if (e.key === 'Escape') {
@@ -62,6 +74,14 @@
 </script>
 
 <svelte:window onkeydown={onKeydown} />
+
+{#snippet choices(label: string, options: { value: string; label: string }[], current: string, pick: (v: string) => void)}
+  <div class="choices" role="radiogroup" aria-label={label}>
+    {#each options as o (o.value)}
+      <button role="radio" aria-checked={current === o.value} onclick={() => pick(o.value)}>{o.label}</button>
+    {/each}
+  </div>
+{/snippet}
 
 {#if isOpen && page}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -81,7 +101,13 @@
       </header>
 
       <div class="page">
-        <div class="picture"><Depiction name={page.depiction} playing value={$settings.showSourceLines} /></div>
+        <div class="picture">
+          <Depiction
+            name={page.depiction}
+            playing
+            value={page.depiction === 'line-numbers-side' ? $settings.lineNumbersSide : $settings.showSourceLines}
+          />
+        </div>
         <h3>{page.title}</h3>
         <p>{page.body}</p>
         {#if page.example}<code class="example">{page.example}</code>{/if}
@@ -98,6 +124,10 @@
               onclick={() => updateSettings({ showSourceLines: !$settings.showSourceLines })}
             ><span class="knob"></span></button>
           </label>
+        {:else if page.action === 'edit-line-numbers'}
+          {@render choices('Line numbers while editing', LINE_NUMBER_MODES, $settings.editLineNumbers, (v) => updateSettings({ editLineNumbers: v as Settings['editLineNumbers'] }))}
+        {:else if page.action === 'line-numbers-side'}
+          {@render choices('Line numbers side', LINE_NUMBER_SIDES, $settings.lineNumbersSide, (v) => updateSettings({ lineNumbersSide: v as Settings['lineNumbersSide'] }))}
         {:else if page.action === 'autosave'}
           <label class="switch-row">
             <span>Save edits automatically</span>
@@ -226,6 +256,32 @@
     color: var(--fg-2);
   }
 
+  .choices {
+    align-self: flex-start;
+    display: flex;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    background: var(--bg-2);
+  }
+  .choices button {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    padding: 5px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-1);
+    cursor: pointer;
+  }
+  .choices button:hover { color: var(--fg-0); }
+  .choices button[aria-checked='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--fg-0);
+  }
+  .choices button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .switch-row {
     display: flex;
     align-items: center;
