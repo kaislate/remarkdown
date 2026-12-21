@@ -11,6 +11,15 @@ updates:
   # The installers carry these packages, so their advisories are ours
   # (markdown-it, mermaid, DOMPurify and prosemirror-view read untrusted
   # documents). Grouped so a week of patches is one reviewable pull request.
+  #
+  # Major versions are taken by hand, one at a time: a group that mixes
+  # them in fails as a whole (mermaid 13 changed what the diagram editors
+  # read; shiki, markdown-it and jsdom each need their own look), and its
+  # patches wait behind it. Held as of 0.9.5: markdown-it 15, mermaid 13,
+  # shiki 4, ulid 3, jsdom 31, @testing-library/jest-dom 8, @types/diff 8
+  # and @types/node 26 (Node 22 is what CI runs), and TypeScript 7
+  # (svelte-check's peer range accepts it only from 7.1, so 7.0.x fails
+  # `npm ci`).
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -18,13 +27,12 @@ updates:
     groups:
       npm:
         patterns: ['*']
+        update-types: ['minor', 'patch']
     ignore:
-      # svelte-check's peer range accepts TypeScript 7 only from 7.1, so a
-      # bump to 7.0.x fails `npm ci`. Take the TypeScript major by hand once
-      # svelte-check and the 7.x line agree.
-      - dependency-name: typescript
+      - dependency-name: '*'
         update-types: ['version-update:semver-major']
 
+  # Same here. Held as of 0.9.5: similar 3.
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule:
@@ -32,3 +40,7 @@ updates:
     groups:
       cargo:
         patterns: ['*']
+        update-types: ['minor', 'patch']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

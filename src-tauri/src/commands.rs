@@ -1928,7 +1928,7 @@ mod tests {
     fn sha_of(bytes: &[u8]) -> String {
         let mut h = Sha256::new();
         h.update(bytes);
-        format!("{:x}", h.finalize())
+        remarkdown::document::hex(&h.finalize())
     }
 
     #[test]
