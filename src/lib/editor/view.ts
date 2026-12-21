@@ -212,10 +212,12 @@ export function createEditorView(
       image: (node, editorView, getPos) => new ImageView(node, editorView, getPos, resolveImage),
     },
     dispatchTransaction(tr: Transaction) {
-      const newState = view.state.apply(tr);
+      // applyTransaction also gives the transactions plugins appended
+      // (fixTables): the line-number column maps positions through each.
+      const { state: newState, transactions } = view.state.applyTransaction(tr);
       view.updateState(newState);
-      onTransaction?.(tr);
-      if (tr.docChanged) {
+      if (onTransaction) for (const t of transactions) onTransaction(t);
+      if (transactions.some((t) => t.docChanged)) {
         // Not serialized here: that would cost a pass over the whole
         // document per keystroke. Whoever needs the text (the debounced
         // save, a flush) reads it, once.

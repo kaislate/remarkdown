@@ -89,7 +89,21 @@ describe('matchText', () => {
     const other = items.map((l) => l.replace('item', 'thing')).join('\n') + '\n';
     const t = performance.now();
     expect(matchText(doc, other)).toEqual([]);
-    expect(performance.now() - t).toBeLessThan(150);
+    // ~80ms alone; an unbounded scan does ~11x the comparisons. The margin
+    // is for a loaded machine running the whole suite in parallel.
+    expect(performance.now() - t).toBeLessThan(400);
+  });
+
+  it("an indented code block never takes the next fenced block's fence", () => {
+    expect(lines('    let x = 1\n\n```\ny\n```\n')).toEqual([1, 3, 4]);
+  });
+
+  it('a heading that starts with a number is found', () => {
+    expect(lines('intro\n\n### 3. Steps\n\n```\nx\n```\n')).toEqual([1, 3, 5, 6]);
+  });
+
+  it('a one-line $$ formula takes one line', () => {
+    expect(lines('$$x$$\n\nafter\n')).toEqual([1, 3]);
   });
 
   it('never throws', () => {

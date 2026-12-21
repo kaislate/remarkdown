@@ -93,3 +93,32 @@ test('Off shows no numbers', async ({ page }) => {
   await page.locator('.editor-surface .ProseMirror p', { hasText: 'paragraph here' }).click();
   await expect(page.locator('.line-numbers')).toHaveCount(0);
 });
+
+test('a code fence and a callout header are numbered on their own rows', async ({ page }, info) => {
+  const md = ['Intro', '', '```js', 'let a = 1;', '```', '', '> [!note] Heads up', '> body text'].join('\n') + '\n';
+  const path = '/e2e/docs/blocks.md';
+  await page.evaluate(([p, m]) => (window as any).__E2E_SEED_DOC__(p, m), [path, md]);
+  await page.evaluate((p) => (window as any).__E2E_SET_DIALOG_PATH__(p), path);
+  await page.getByRole('button', { name: /menu/i }).click();
+  await page.getByRole('menuitem', { name: /open…/i }).click();
+  await page.locator('.callout').first().waitFor();
+  await chooseSetting(page, 'Reading', 'setting-edit-line-numbers', 'Always');
+  await page.locator('.edit-mode-toggle').click();
+  const num = (n: number) => page.locator('.editor-surface .line-numbers .num', { hasText: new RegExp(`^${n}$`) });
+  await expect(num(3)).toHaveCount(1);
+  const mid = async (n: number) => {
+    const b = (await num(n).boundingBox())!;
+    return b.y + b.height / 2;
+  };
+
+  // The fence: inside the code box, above its first line's number.
+  const pre = (await page.locator('.editor-surface pre').boundingBox())!;
+  expect(await mid(3)).toBeGreaterThan(pre.y);
+  expect(await mid(3)).toBeLessThan(await mid(4));
+
+  // The [!note] line: beside the callout's header.
+  const header = (await page.locator('.editor-surface .callout-header').boundingBox())!;
+  expect(await mid(7)).toBeGreaterThan(header.y);
+  expect(await mid(7)).toBeLessThan(header.y + header.height);
+  await info.attach('fence and callout numbers', { body: await page.screenshot(), contentType: 'image/png' });
+});

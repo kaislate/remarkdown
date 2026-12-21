@@ -26,7 +26,8 @@ export type LineMap = LineEntry[];
 
 const PROBE_MAX = 40;
 
-const LEAD = /^(?:\s*(?:>|[-*+](?=\s)|\d{1,9}[.)](?=\s)|\[[ xX]\](?=\s)|#{1,6}(?=\s|$)|\|))+/;
+// Heading hashes end the lead: "### 3. Steps" keeps its "3".
+const LEAD = /^(?:\s*(?:>|[-*+](?=\s)|\d{1,9}[.)](?=\s)|\[[ xX]\](?=\s)|\|))*(?:\s*#{1,6}(?=\s|$))?/;
 const LINK = /!?\[([^\]]*)\]\([^)]*\)/g;
 const FOOTNOTE_REF = /\[\^[^\]]+\]/g;
 const NOT_WORD = /[^\p{L}\p{N}]+/gu;
@@ -65,6 +66,8 @@ function agrees(line: string, probe: string): boolean {
 
 const FENCE = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}|~{3,})/;
 const CALLOUT = /\[!\w+\]/;
+const INDENTED = /^(?: {4}|\t)/;
+const ONE_LINE_MATH = /^\s*(?:>\s*)*\$\$.*\S.*\$\$\s*$/;
 const FENCE_LOOKAHEAD = 4;
 const CALLOUT_LOOKAHEAD = 2;
 const FIND_AHEAD = 200;
@@ -126,19 +129,33 @@ class Matcher {
     return -1;
   }
 
-  // An atom block that takes `span` lines from where it starts.
-  private atom(pos: number, span: number) {
+  // The code block's opening fence. An indented line of code before it means
+  // the block is indented code, and the fence belongs to a later block.
+  private findFence(): number {
+    for (let i = this.c; i < Math.min(this.lines.length, this.c + FENCE_LOOKAHEAD); i++) {
+      if (FENCE.test(this.lines[i])) return i;
+      if (INDENTED.test(this.lines[i]) && this.normAt(i)) return -1;
+    }
+    return -1;
+  }
+
+  // An atom block that takes `span` lines from where it starts (or a
+  // function of the line it starts on).
+  private atom(pos: number, span: number | ((first: string) => number)) {
     const i = this.nextNonBlank();
     if (i < 0) return;
     this.emit(i, pos);
-    this.c = i + span;
+    this.c = i + (typeof span === 'number' ? span : span(this.lines[i]));
   }
 
   visit(node: Node, pos: number, topLevel: boolean) {
     const name = node.type.name;
     if (name === 'code_block') return this.code(node, pos);
     if (name === 'front_matter') return this.atom(pos, lineCount(String(node.attrs.content)) + 2);
-    if (name === 'math_block') return this.atom(pos, lineCount(String(node.attrs.tex)) + 2);
+    if (name === 'math_block') {
+      // `$$x$$` on one line, or the formula between lines of `$$`.
+      return this.atom(pos, (first) => (ONE_LINE_MATH.test(first) ? 1 : lineCount(String(node.attrs.tex)) + 2));
+    }
     if (name === 'horizontal_rule') return this.atom(pos, 1);
     if (node.isTextblock) return this.textblock(node, pos, topLevel);
     if (node.isLeaf) return topLevel ? this.atom(pos, 1) : undefined;
@@ -202,7 +219,7 @@ class Matcher {
   }
 
   private code(node: Node, pos: number) {
-    const fence = this.findNear(FENCE, FENCE_LOOKAHEAD);
+    const fence = this.findFence();
     const codeLines = node.textContent.split('\n');
     if (fence < 0) {
       // Not fenced here (indented code): find its first line by its words.

@@ -97,6 +97,29 @@ describe('createLineTracker', () => {
     expect(lineMapWork.textsMatched).toBe(before);
   });
 
+  it('the disk map is reused only for the same file text', () => {
+    const { state } = setup();
+    const other = 'Title\n=====\n\n\n\nA wrapped\nparagraph here.\n\n* a\n* b\n';
+    const t = createLineTracker({ doc: state.doc, diskText: other, onChange: () => {} });
+    expect(t.map().map((e) => e.line)).toEqual([1, 6, 9, 10]);
+  });
+
+  it('a slow first build defers the first rebuild to a pause', () => {
+    const state = EditorState.create({ doc: parseMarkdownToDoc(DISK) });
+    let clock = 0;
+    const slow: boolean[] = [];
+    const tracker = createLineTracker({
+      doc: state.doc,
+      diskText: DISK,
+      onChange: () => {},
+      schedule: (_run, s) => { slow.push(s); return () => {}; },
+      now: () => (clock += 10),
+    });
+    const tr = state.tr.insertText('x', 2);
+    tracker.docChanged(tr.doc, tr.mapping);
+    expect(slow).toEqual([true]);
+  });
+
   it('without disk text uses the saved lines from the start', () => {
     const { tracker, state } = setup(null);
     expect(tracker.usingDisk()).toBe(false);

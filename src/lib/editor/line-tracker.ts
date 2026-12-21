@@ -38,7 +38,9 @@ const PAUSE_MS = 150;
 
 // The disk map per opened document, so a tab that comes back to the same
 // unedited document (its editor remounted) doesn't read the file again.
-const diskMaps = new WeakMap<Node, LineMap>();
+// Kept with the text it was read from: the same document may come with a
+// changed file (reloaded from disk with only blank lines moved).
+const diskMaps = new WeakMap<Node, { text: string; map: LineMap }>();
 
 function defaultSchedule(run: () => void, slow: boolean): () => void {
   if (!slow && typeof requestAnimationFrame === 'function') {
@@ -54,15 +56,19 @@ export function createLineTracker(opts: LineTrackerOptions): LineTracker {
   const now = opts.now ?? (() => performance.now());
   let onDisk = opts.diskText !== null;
   let current: LineMap;
+  // The first build's cost decides the first rebuild's timing: a huge
+  // document shouldn't recount on the very first keystroke.
+  const t0 = now();
   if (opts.diskText !== null) {
-    current = diskMaps.get(opts.doc) ?? matchText(opts.doc, opts.diskText);
-    diskMaps.set(opts.doc, current);
+    const cached = diskMaps.get(opts.doc);
+    current = cached && cached.text === opts.diskText ? cached.map : matchText(opts.doc, opts.diskText);
+    diskMaps.set(opts.doc, { text: opts.diskText, map: current });
   } else {
     current = serializerLineMap(opts.doc);
   }
+  let lastCost = now() - t0;
   let latest: Node = opts.doc;
   let cancel: (() => void) | null = null;
-  let lastCost = 0;
   let destroyed = false;
 
   function rebuild() {

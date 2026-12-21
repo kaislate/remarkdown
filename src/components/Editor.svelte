@@ -34,6 +34,7 @@
   import { settings } from '../stores/settings';
   import LineNumbers from './LineNumbers.svelte';
   import { createLineColumn, type LineColumn } from '../lib/editor/line-column';
+  import { rowMiddle } from '../lib/editor/row-middle';
   import type { ShownLine } from '../lib/line-numbers-layout';
 
   interface Props {
@@ -63,8 +64,7 @@
     const v = view;
     if (!v || !parentEl) return null;
     try {
-      const c = v.coordsAtPos(pos, 1);
-      return (c.top + c.bottom) / 2 - parentEl.getBoundingClientRect().top;
+      return rowMiddle(v, pos) - parentEl.getBoundingClientRect().top;
     } catch {
       return null;
     }
