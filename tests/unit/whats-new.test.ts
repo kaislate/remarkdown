@@ -37,8 +37,8 @@ describe('shouldShowWhatsNew', () => {
 
 describe('the pages', () => {
   it('walk through what this version changed, each with a picture', () => {
-    expect(WHATS_NEW_VERSION).toBe('0.9.4');
-    expect(WHATS_NEW_PAGES.map((p) => p.id)).toEqual(['new-save', 'history', 'packages']);
+    expect(WHATS_NEW_VERSION).toBe('0.9.5');
+    expect(WHATS_NEW_PAGES.map((p) => p.id)).toEqual(['edit-line-numbers', 'line-numbers-side']);
     for (const p of WHATS_NEW_PAGES) {
       expect(p.title.length).toBeGreaterThan(0);
       expect(p.body.length).toBeGreaterThan(0);

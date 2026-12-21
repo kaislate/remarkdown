@@ -56,9 +56,19 @@ describe("What's new", () => {
     expect(get(settings).whatsNewSeen).toBe(WHATS_NEW_VERSION);
   });
 
-  // A page may carry an action (a switch, a button that opens a tool). The
-  // 0.9.2 pages have none, so there is nothing to press here; a future
-  // release that adds one adds its test with it.
+  it('the line number pages change the settings there and then', async () => {
+    show();
+    await Promise.resolve();
+    const modes = screen.getByRole('radiogroup', { name: 'Line numbers while editing' });
+    expect(modes.querySelector('[aria-checked="true"]')?.textContent).toBe('Around the cursor');
+    await fireEvent.click(screen.getByRole('radio', { name: 'Always' }));
+    expect(get(settings).editLineNumbers).toBe('always');
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await fireEvent.click(screen.getByRole('radio', { name: 'Right' }));
+    expect(get(settings).lineNumbersSide).toBe('right');
+    expect(screen.getByRole('radio', { name: 'Right' })).toHaveAttribute('aria-checked', 'true');
+  });
 });
 
 describe('Saving, versions & packages guide', () => {

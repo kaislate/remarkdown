@@ -13,7 +13,7 @@
 
 </div>
 
-![Status: 0.9.4](https://img.shields.io/badge/status-0.9.4-2ea44f)
+![Status: 0.9.5](https://img.shields.io/badge/status-0.9.5-2ea44f)
 ![Platforms: Windows, macOS, Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0078D4)
 ![Built with Tauri 2](https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri)
 ![Built with Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte)
@@ -21,7 +21,24 @@
 
 ---
 
-## 🎉 New in 0.9.4: your documents, kept safe
+## 🎉 New in 0.9.5: line numbers while you edit
+
+- **🔢 Know which line you're on.** In edit mode the line with the cursor is numbered, and so are the ten above and below it, smaller and fainter the further they are. They glide to their new sizes as you move.
+- **📄 The file's own lines.** Until you change something they match the file on disk, the same lines reading mode shows. Once you edit, they follow what remarkdown saves. A line someone mentions ("see line 42") is easy to find.
+- **⚙️ Your choice** in **Settings → Reading**: *Off*, *Around the cursor* (the default) or *Always*, which numbers every line, in reading mode too. The column sits to the left of the text, or to the right.
+
+<div align="center">
+
+| | | |
+|:---:|:---:|:---:|
+| <img src="assets/screenshots/line-numbers.png" alt="Edit mode with the cursor in a list item: its line number, 10, is highlighted, and the lines around it are numbered in smaller, fainter figures" width="100%"> | <img src="assets/screenshots/line-numbers-always.png" alt="Reading mode with Always on: every line of the file numbered in a column beside the text" width="100%"> | <img src="assets/screenshots/line-numbers-settings.png" alt="Settings, Reading: Line numbers while editing set to Around the cursor, and Line numbers side set to Left" width="100%"> |
+| <sub>**🔢 Around the cursor.** The line you're on, and its neighbours.</sub> | <sub>**📄 Always.** Every line, in reading too.</sub> | <sub>**⚙️ Settings → Reading.** Off, around the cursor or always; left or right.</sub> |
+
+</div>
+
+---
+
+## 🗂️ In 0.9.4: your documents, kept safe
 
 - **📝 New, Save and Save As.** `Ctrl+N` starts a blank page, kept in remarkdown until you name it with `Ctrl+S` / `Ctrl+Shift+S`. One still unsaved when the app closes (or crashes) opens again next time. Save As writes a **Markdown document (.md)** with its annotations, or a **.remd package**; **Export as Markdown…** makes a plain copy and leaves you where you are.
 - **🕰️ Version history.** Every document keeps a timeline of its saves. See what changed, pin the versions that matter, and bring an earlier one back.
@@ -40,7 +57,7 @@
 
 Updating shows a short **What's new** walk-through once. It's in **Settings → About** after that.
 
-**[Everything in 0.9.4, and every earlier release →](CHANGELOG.md)**
+**[Everything in 0.9.5, and every earlier release →](CHANGELOG.md)**
 
 ---
 
@@ -118,9 +135,11 @@ Your annotations save **beside** the source file as plain JSON. They stay with y
 - **Go to…** (`Ctrl+G`, or right-click the page): a line, a range, or part of a heading.
 - **Copy link to this spot** on the right-click menu copies `path/to/notes.md:42-48` for the paragraph or selection.
 - **Show line numbers on hover** (off by default) names the lines beside the paragraph under the pointer.
+- **Line numbers while editing** set to *Always* numbers every line in reading too.
 
 ### ✍️ Editing
 - **`Ctrl+E`** (or the pencil) turns the page into a live editor that looks like what you were reading. Toggle back and your annotations re-anchor onto the edited text.
+- **Line numbers while editing:** the line with the cursor and the ten around it, the lines of the file itself, fading with distance. *Off*, *Around the cursor* or *Always*, on the left or the right (Settings → Reading).
 - **Text style menu:**
   - Normal text, Heading 1–3, Bulleted list, Numbered list, Quote and Divider line.
   - Shortcuts `Ctrl+Alt+0`–`3` and `Ctrl+Shift+7` / `8` / `9`.
@@ -332,6 +351,8 @@ On Windows this produces signed NSIS (`bundle/nsis/`) and MSI (`bundle/msi/`) in
 ## 🗺 Roadmap
 
 ### ✅ Shipped
+- **0.9.5**:
+  - Line numbers while editing: around the cursor or always, on either side.
 - **0.9.4**:
   - New / Save / Save As with recoverable drafts, version history, `.remd` packages, and Commands… in the menu.
 - **0.9.3**:
